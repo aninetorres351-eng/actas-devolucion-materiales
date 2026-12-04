@@ -54,7 +54,7 @@ import { ActaDocument } from './components/ActaDocument';
 import { HistorialActas } from './components/HistorialActas';
 import { PapeleraActas } from './components/PapeleraActas';
 import { UsuariosRoles } from './components/UsuariosRoles';
-import { SepconLogo } from './components/CorporateLogos';
+import { LtorresShieldLogo } from './components/CorporateLogos';
 
 type AppTab = 'editor' | 'historial' | 'papelera' | 'usuarios';
 
@@ -475,10 +475,15 @@ function MainApp() {
         <div className="max-w-[1380px] mx-auto px-3 sm:px-6 py-2 lg:py-0 lg:min-h-14 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-2">
           {/* Zona 1: Marca */}
           <div className="order-1 flex items-center gap-2.5 sm:gap-3 shrink-0 min-w-0">
-            <SepconLogo className="h-7 sm:h-8 w-auto shrink-0" />
-            <span className="hidden sm:inline-block text-sm font-bold tracking-tight text-white whitespace-nowrap">
-              Actas de Devolución de Materiales
-            </span>
+            <LtorresShieldLogo className="h-8 sm:h-9 w-auto shrink-0" />
+            <div className="flex flex-col leading-tight min-w-0">
+              <span className="text-sm sm:text-base font-extrabold tracking-tight text-white whitespace-nowrap">
+                Ltorres App ADB
+              </span>
+              <span className="hidden sm:inline-block text-[10px] font-medium text-sky-200/85 whitespace-nowrap">
+                Actas de Devolución de Materiales
+              </span>
+            </div>
           </div>
 
           {/* Zona 3: Usuario / Rol / Sesión (siempre visible arriba a la derecha en móvil y PC) */}

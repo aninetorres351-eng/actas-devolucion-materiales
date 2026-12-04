@@ -324,7 +324,7 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
 
       const backupPayload = {
         version: 2,
-        sistema: 'SEPCON - Actas de Devolución de Materiales',
+        sistema: 'Ltorres App ADB - Actas de Devolución de Materiales',
         projectId: 'actas-devolucion-materiales',
         exportedAt: new Date().toISOString(),
         exportedBy: auth.currentUser?.email || '',
@@ -343,7 +343,7 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
 
       const link = document.createElement('a');
       link.href = blobUrl;
-      link.download = `Respaldo_Actas_SEPCON_${todayIso}.json`;
+      link.download = `Respaldo_Actas_Ltorres_ADB_${todayIso}.json`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

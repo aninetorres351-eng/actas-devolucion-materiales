@@ -196,15 +196,15 @@ export function AuthScreen({ externalError }: AuthScreenProps) {
 
       {/* Tarjeta central translúcida (Glassmorphism) con borde delgado celeste brillante */}
       <div className="relative w-full max-w-[440px] rounded-2xl bg-[#0A1F33]/70 backdrop-blur-xl border border-sky-400/50 shadow-[0_16px_56px_rgba(2,132,199,0.24)] px-5 py-6 sm:px-7 sm:py-8">
-        {/* Parte superior izquierda: Escudo metálico/azul LT + texto "Ltorres app System" en 2 líneas */}
+        {/* Parte superior izquierda: Escudo metálico/azul LT + texto "Ltorres App ADB" */}
         <div className="flex items-center gap-3.5 mb-5">
           <MetallicShieldLT />
           <div className="flex flex-col leading-tight">
             <span className="text-base font-bold tracking-tight text-white">
-              Ltorres app
+              Ltorres App
             </span>
             <span className="text-xs font-semibold tracking-widest uppercase text-sky-300">
-              System
+              ADB
             </span>
           </div>
         </div>

@@ -125,7 +125,7 @@ export function createEmptyItem(index: number): ActaItem {
     tag: '-',
     colada: '-',
     serie: '-',
-    ubicacion: 'ALMACEN SEPCON',
+    ubicacion: 'ALMACEN',
     observaciones: '',
   };
 }

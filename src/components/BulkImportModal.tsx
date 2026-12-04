@@ -134,7 +134,7 @@ export function BulkImportModal({
           tag: get(7).toUpperCase() || '-',
           colada: get(8).toUpperCase() || '-',
           serie: get(9).toUpperCase() || '-',
-          ubicacion: get(10).toUpperCase() || 'ALMACEN SEPCON',
+          ubicacion: get(10).toUpperCase() || 'ALMACEN',
           observaciones: get(11).toUpperCase(),
         };
       });
@@ -207,14 +207,14 @@ export function BulkImportModal({
         '-AIT-59501',
         '-',
         '903F001A30199',
-        'ALMACEN SEPCON',
+        'ALMACEN',
         'DEVOLUCION',
       ],
     ];
     const ws = XLSX.utils.aoa_to_sheet(sampleRows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Materiales');
-    XLSX.writeFile(wb, 'Plantilla_Carga_Masiva_SEPCON.xlsx');
+    XLSX.writeFile(wb, 'Plantilla_Carga_Masiva_Ltorres_ADB.xlsx');
   };
 
   const handleConfirmImport = () => {
@@ -323,7 +323,7 @@ export function BulkImportModal({
               rows={5}
               value={rawText}
               onChange={(e) => handlePasteTextChange(e.target.value)}
-              placeholder={`Copia las celdas en Excel y pégalas aquí (separadas por tabulación o coma)...\nEjemplo:\nS000-1492\tPPC-4504-0007\tMONITOR DE GAS S5000\tUnd\t1.00\t3100144103\tPPC\t-AIT-59501\t-\t903F001A30199\tALMACEN SEPCON\tDEVOLUCION`}
+              placeholder={`Copia las celdas en Excel y pégalas aquí (separadas por tabulación o coma)...\nEjemplo:\nS000-1492\tPPC-4504-0007\tMONITOR DE GAS S5000\tUnd\t1.00\t3100144103\tPPC\t-AIT-59501\t-\t903F001A30199\tALMACEN\tDEVOLUCION`}
               className="w-full font-mono text-[11px] p-3 border border-[#0066B3]/35 rounded-md bg-[#F8FBFE] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#0066B3]/25 focus:border-[#003366]"
             />
           </div>

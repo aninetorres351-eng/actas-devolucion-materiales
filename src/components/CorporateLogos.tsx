@@ -54,3 +54,61 @@ export function PluspetrolLogo({ className = 'h-9 w-auto' }: { className?: strin
     </svg>
   );
 }
+
+export function LtorresShieldLogo({ className = 'h-8 w-auto' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 80 90"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-label="Ltorres App ADB"
+    >
+      <defs>
+        <linearGradient id="ltBrandShieldRim" x1="10" y1="4" x2="70" y2="86" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#F1F5F9" />
+          <stop offset="35%" stopColor="#38BDF8" />
+          <stop offset="70%" stopColor="#0284C7" />
+          <stop offset="100%" stopColor="#94A3B8" />
+        </linearGradient>
+        <linearGradient id="ltBrandShieldCore" x1="40" y1="8" x2="40" y2="82" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#12355B" />
+          <stop offset="55%" stopColor="#071B33" />
+          <stop offset="100%" stopColor="#030D1A" />
+        </linearGradient>
+        <linearGradient id="ltBrandTextGrad" x1="20" y1="28" x2="60" y2="58" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#FFFFFF" />
+          <stop offset="50%" stopColor="#BAE6FD" />
+          <stop offset="100%" stopColor="#7DD3FC" />
+        </linearGradient>
+      </defs>
+
+      <path
+        d="M40 4L73 16.5V43C73 63.2 59.1 79.4 40 86C20.9 79.4 7 63.2 7 43V16.5L40 4Z"
+        fill="url(#ltBrandShieldCore)"
+        stroke="url(#ltBrandShieldRim)"
+        strokeWidth="2.6"
+      />
+
+      <path
+        d="M40 10L67 20.3V43C67 59.8 55.6 73.5 40 79.5C24.4 73.5 13 59.8 13 43V20.3L40 10Z"
+        stroke="#38BDF8"
+        strokeOpacity="0.4"
+        strokeWidth="1"
+      />
+
+      <text
+        x="40"
+        y="53"
+        textAnchor="middle"
+        fill="url(#ltBrandTextGrad)"
+        fontFamily="'Plus Jakarta Sans', system-ui, sans-serif"
+        fontWeight="800"
+        fontSize="26"
+        letterSpacing="-1"
+      >
+        LT
+      </text>
+    </svg>
+  );
+}

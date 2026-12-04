@@ -15,7 +15,7 @@
     },
     "ActaDevolucion": {
       "title": "ActaDevolucion",
-      "description": "Documento de Acta de Devolución de Materiales SEPCON con ítems, multimedia y firmas.",
+      "description": "Documento de Acta de Devolución de Materiales Ltorres App ADB con ítems, multimedia y firmas.",
       "type": "object",
       "properties": {
         "codigo_formato": { "type": "string", "maxLength": 120 },
