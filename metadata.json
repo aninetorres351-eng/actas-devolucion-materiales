@@ -1,0 +1,6 @@
+{
+  "name": "Sistema de Actas de Devolución de Materiales - SEPCON",
+  "description": "Sistema corporativo SEPCON para emisión, firma digital, respaldo multimedia y consulta global de Actas de Devolución de Materiales.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

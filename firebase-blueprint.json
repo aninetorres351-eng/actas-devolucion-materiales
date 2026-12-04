@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil y rol de acceso de un usuario autorizado en el sistema.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "UID de Firebase Auth o ID temporal pre-autorizado" },
+        "nombre": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "rol": { "type": "string", "enum": ["admin", "editor", "lector"] },
+        "created_at": { "type": "string", "description": "Marca temporal de creación" }
+      },
+      "required": ["id", "nombre", "email", "rol"]
+    },
+    "ActaDevolucion": {
+      "title": "ActaDevolucion",
+      "description": "Documento de Acta de Devolución de Materiales SEPCON con ítems, multimedia y firmas.",
+      "type": "object",
+      "properties": {
+        "codigo_formato": { "type": "string", "maxLength": 120 },
+        "fecha_formato": { "type": "string", "maxLength": 40 },
+        "cliente": { "type": "string", "maxLength": 120 },
+        "proyecto": { "type": "string", "maxLength": 250 },
+        "proveedor": { "type": "string", "maxLength": 120 },
+        "fecha": { "type": "string", "maxLength": 40 },
+        "documento_devolucion": { "type": "string", "maxLength": 40 },
+        "numero_registro": { "type": "string", "maxLength": 60 },
+        "almacen_destino": { "type": "string", "maxLength": 120 },
+        "cc": { "type": "string", "maxLength": 60 },
+        "cc_descripcion": { "type": "string", "maxLength": 250 },
+        "area": { "type": "string", "maxLength": 80 },
+        "orden_compra": { "type": "string", "maxLength": 80 },
+        "documento_referencia": { "type": "string", "maxLength": 120 },
+        "guia_remision": { "type": "string", "maxLength": 120 },
+        "items": { "type": "array" },
+        "comentarios": { "type": "string", "maxLength": 4000 },
+        "fotos": { "type": "array" },
+        "pdfs": { "type": "array" },
+        "enlaces": { "type": "array" },
+        "firmas": { "type": "object" },
+        "eliminada": { "type": "boolean" },
+        "eliminada_at": { "type": "string" },
+        "eliminada_por": { "type": "string" },
+        "creado_por_id": { "type": "string", "maxLength": 128 },
+        "creado_por_email": { "type": "string", "maxLength": 160 },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" }
+      },
+      "required": ["numero_registro", "cliente", "items", "firmas", "creado_por_id", "creado_por_email"]
+    },
+    "ActaAdjunto": {
+      "title": "ActaAdjunto",
+      "description": "Adjunto binario (fotografía JPEG <=120KB o PDF <=700KB en Base64) almacenado en subcolección Firestore.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "actaId": { "type": "string" },
+        "kind": { "type": "string", "enum": ["foto", "pdf"] },
+        "name": { "type": "string" },
+        "size": { "type": "number" },
+        "type": { "type": "string" },
+        "dataUrl": { "type": "string" },
+        "uploadedAt": { "type": "string" },
+        "creado_por_id": { "type": "string" }
+      },
+      "required": ["id", "actaId", "kind", "name", "type", "dataUrl"]
+    }
+  },
+  "firestore": {
+    "/perfiles_usuarios/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfiles y roles de acceso para usuarios autenticados."
+    },
+    "/actas_devolucion/{actaId}": {
+      "schema": { "$ref": "#/entities/ActaDevolucion" },
+      "description": "Actas de devolución de materiales compartidas en la nube."
+    },
+    "/actas_devolucion/{actaId}/adjuntos/{adjuntoId}": {
+      "schema": { "$ref": "#/entities/ActaAdjunto" },
+      "description": "Fotografías comprimidas y PDFs en Base64 pertenecientes a cada acta."
+    }
+  }
+}

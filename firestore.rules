@@ -1,0 +1,162 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Regla base: denegar todo por defecto
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_@.\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function myProfilePath() {
+      return /databases/$(database)/documents/perfiles_usuarios/$(request.auth.uid);
+    }
+
+    function hasProfile() {
+      return exists(myProfilePath());
+    }
+
+    function myRole() {
+      return get(myProfilePath()).data.rol;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && hasProfile() && myRole() == 'admin';
+    }
+
+    function isEditorOrAdmin() {
+      return isSignedIn() && hasProfile() && (myRole() == 'admin' || myRole() == 'editor');
+    }
+
+    function isValidProfile(data) {
+      return data.keys().hasAll(['id', 'nombre', 'email', 'rol'])
+        && data.keys().hasOnly(['id', 'nombre', 'email', 'rol', 'created_at'])
+        && data.id is string && data.id.size() > 0 && data.id.size() <= 128
+        && data.nombre is string && data.nombre.size() <= 120
+        && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && data.rol in ['admin', 'editor', 'lector'];
+    }
+
+    function isValidActa(data) {
+      return data.keys().hasAll(['numero_registro', 'cliente', 'items', 'firmas', 'creado_por_id', 'creado_por_email'])
+        && data.keys().hasOnly([
+          'id', 'codigo_formato', 'fecha_formato', 'cliente', 'proyecto', 'proveedor',
+          'fecha', 'documento_devolucion', 'numero_registro', 'almacen_destino',
+          'cc', 'cc_descripcion', 'area', 'orden_compra', 'documento_referencia',
+          'guia_remision', 'items', 'comentarios', 'fotos', 'pdfs', 'enlaces', 'firmas',
+          'eliminada', 'eliminada_at', 'eliminada_por',
+          'creado_por_id', 'creado_por_email', 'created_at', 'updated_at'
+        ])
+        && data.numero_registro is string && data.numero_registro.size() > 0 && data.numero_registro.size() <= 60
+        && data.cliente is string && data.cliente.size() <= 120
+        && data.items is list && data.items.size() <= 500
+        && data.firmas is map
+        && data.creado_por_id is string && data.creado_por_id.size() > 0 && data.creado_por_id.size() <= 128
+        && data.creado_por_email is string && data.creado_por_email.size() <= 160;
+    }
+
+    // Perfiles y roles de usuario
+    match /perfiles_usuarios/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        existing().email == request.auth.token.email ||
+        existing().rol == 'admin'
+      );
+
+      // Permitir a la primera cuenta registrarse como admin (con bloqueo atómico en sistema/inicializacion),
+      // a la administradora crear usuarios, o al usuario vincular su perfil pre-autorizado con el rol exacto asignado
+      allow create: if isSignedIn() && isValidId(userId) && isValidProfile(incoming()) && (
+        isAdmin() ||
+        (
+          userId == request.auth.uid &&
+          incoming().id == request.auth.uid &&
+          incoming().rol == 'admin' &&
+          !exists(/databases/$(database)/documents/sistema/inicializacion) &&
+          existsAfter(/databases/$(database)/documents/sistema/inicializacion)
+        ) ||
+        (
+          userId == request.auth.uid &&
+          incoming().id == request.auth.uid &&
+          request.auth.token.email_verified == true &&
+          incoming().email == request.auth.token.email &&
+          exists(/databases/$(database)/documents/perfiles_usuarios/$(request.auth.token.email)) &&
+          get(/databases/$(database)/documents/perfiles_usuarios/$(request.auth.token.email)).data.rol == incoming().rol
+        )
+      );
+
+      allow update: if isAdmin() && isValidId(userId) && isValidProfile(incoming())
+        && incoming().id == existing().id;
+
+      allow delete: if isSignedIn() && isValidId(userId) && (
+        isAdmin() ||
+        existing().email == request.auth.token.email
+      );
+    }
+
+    // Bloqueo atómico de inicialización de primer administrador
+    match /sistema/inicializacion {
+      allow get: if isSignedIn();
+      allow create: if isSignedIn()
+        && !exists(/databases/$(database)/documents/sistema/inicializacion)
+        && request.resource.data.keys().hasAll(['adminUid', 'created_at'])
+        && request.resource.data.keys().hasOnly(['adminUid', 'created_at'])
+        && request.resource.data.adminUid == request.auth.uid;
+    }
+
+    // Actas de Devolución de Materiales
+    match /actas_devolucion/{actaId} {
+      allow get: if isSignedIn() && isValidId(actaId) && hasProfile();
+      allow list: if isSignedIn() && hasProfile();
+
+      allow create: if isEditorOrAdmin() && isValidId(actaId) && isValidActa(incoming())
+        && (isAdmin() || incoming().creado_por_id == request.auth.uid);
+
+      allow update: if isEditorOrAdmin() && isValidId(actaId) && isValidActa(incoming())
+        && (isAdmin() || incoming().creado_por_id == existing().creado_por_id);
+
+      allow delete: if isAdmin() && isValidId(actaId);
+
+      // Subcolección de adjuntos (fotos comprimidas < 120 KB y PDFs <= 700 KB en Base64)
+      match /adjuntos/{adjuntoId} {
+        allow get: if isSignedIn() && isValidId(actaId) && isValidId(adjuntoId) && hasProfile();
+        allow list: if isSignedIn() && isValidId(actaId) && hasProfile();
+
+        allow create, update: if isEditorOrAdmin() && isValidId(actaId) && isValidId(adjuntoId)
+          && incoming().keys().hasAll(['id', 'actaId', 'kind', 'name', 'type', 'dataUrl'])
+          && incoming().keys().hasOnly([
+            'id', 'actaId', 'kind', 'name', 'size', 'type', 'dataUrl', 'uploadedAt', 'creado_por_id'
+          ])
+          && incoming().id == adjuntoId
+          && incoming().actaId == actaId
+          && incoming().kind in ['foto', 'pdf']
+          && incoming().name is string && incoming().name.size() <= 260
+          && incoming().type is string && incoming().type.size() <= 100
+          && incoming().dataUrl is string
+          && incoming().dataUrl.size() > 0
+          && incoming().dataUrl.size() <= 1040000;
+
+        allow delete: if isEditorOrAdmin() && isValidId(actaId) && isValidId(adjuntoId);
+      }
+    }
+
+    // Documento de prueba de conexión
+    match /test/connection {
+      allow read: if isSignedIn();
+    }
+  }
+}
