@@ -50,12 +50,18 @@
     border-radius: 0 !important;
   }
 
-  .print-break-avoid {
-    break-inside: avoid;
-    page-break-inside: avoid;
+  .print-break-avoid,
+  .print-photo-block,
+  .print-photo-card {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
   }
 
   .print-page {
+    display: flex !important;
+    flex-direction: column !important;
+    min-height: 192mm !important;
+    box-sizing: border-box !important;
     break-after: page;
     page-break-after: always;
     break-inside: avoid;

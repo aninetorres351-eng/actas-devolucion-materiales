@@ -11,6 +11,7 @@ import {
   Link2,
   Loader2,
   Lock,
+  Pencil,
   Plus,
   RotateCcw,
   Save,
@@ -50,14 +51,16 @@ import { exportActaPagesToPdf, waitForNextPaint } from '../lib/pdfExport';
 import { PluspetrolLogo, SepconLogo } from './CorporateLogos';
 import { SignatureBlock } from './SignaturePad';
 import { BulkImportModal } from './BulkImportModal';
-import { ActaPrintPages } from './ActaPrintPages';
+import { ActaPrintPages, buildPaginatedPages } from './ActaPrintPages';
 import { ActaPdfPreviewModal } from './ActaPdfPreviewModal';
 
 interface ActaDocumentProps {
   acta: ActaDevolucion;
+  editingActaId?: string | null;
   onChange: (next: ActaDevolucion) => void;
   onSave: () => Promise<void>;
   onNewActa: () => void;
+  onCancelEdit?: () => void;
   getNextRegistro?: (costCenterKey: CostCenterKey) => string;
   onRegistroManualEdit?: () => void;
   onCostCenterAutoNumber?: () => void;
@@ -68,6 +71,10 @@ interface ActaDocumentProps {
   uploadingLogo?: boolean;
   onUploadLogo?: (file: File) => Promise<void>;
   onResetLogo?: () => Promise<void>;
+  customPluspetrolLogoUrl?: string | null;
+  uploadingPluspetrolLogo?: boolean;
+  onUploadPluspetrolLogo?: (file: File) => Promise<void>;
+  onResetPluspetrolLogo?: () => Promise<void>;
   hasDefaultSignature?: boolean;
   savingDefaultSignature?: boolean;
   onSaveDefaultSignature?: (sig: DefaultSignature) => Promise<void>;
@@ -79,9 +86,11 @@ interface ActaDocumentProps {
 
 export function ActaDocument({
   acta,
+  editingActaId = null,
   onChange,
   onSave,
   onNewActa,
+  onCancelEdit,
   getNextRegistro,
   onRegistroManualEdit,
   onCostCenterAutoNumber,
@@ -92,6 +101,10 @@ export function ActaDocument({
   uploadingLogo = false,
   onUploadLogo,
   onResetLogo,
+  customPluspetrolLogoUrl,
+  uploadingPluspetrolLogo = false,
+  onUploadPluspetrolLogo,
+  onResetPluspetrolLogo,
   hasDefaultSignature = false,
   savingDefaultSignature = false,
   onSaveDefaultSignature,
@@ -103,6 +116,7 @@ export function ActaDocument({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const pluspetrolLogoInputRef = useRef<HTMLInputElement | null>(null);
 
   const pdfCaptureRef = useRef<HTMLDivElement | null>(null);
 
@@ -118,7 +132,8 @@ export function ActaDocument({
   const [linkTitle, setLinkTitle] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
 
-  const totalPrintPages = Math.max(1, Math.ceil(acta.items.length / 10));
+  const isEditing = editingActaId !== null;
+  const totalPrintPages = buildPaginatedPages(acta.items).length;
   const selectedCostCenterKey = resolveCostCenterKey(acta);
 
   const updateField = <K extends keyof ActaDevolucion>(key: K, value: ActaDevolucion[K]) => {
@@ -129,7 +144,7 @@ export function ActaDocument({
   const handleCostCenterChange = (nextKey: CostCenterKey) => {
     if (readOnly) return;
     const opt = getCostCenterOption(nextKey);
-    const shouldAutoNumber = !acta.created_at && Boolean(getNextRegistro);
+    const shouldAutoNumber = !isEditing && !acta.created_at && Boolean(getNextRegistro);
     const nextRegistro =
       shouldAutoNumber && getNextRegistro
         ? getNextRegistro(opt.key)
@@ -479,6 +494,16 @@ export function ActaDocument({
     }
   };
 
+  const handlePluspetrolLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !onUploadPluspetrolLogo) return;
+    try {
+      await onUploadPluspetrolLogo(file);
+    } finally {
+      if (pluspetrolLogoInputRef.current) pluspetrolLogoInputRef.current.value = '';
+    }
+  };
+
   const creatorLabel = acta.creado_por_nombre
     ? `${acta.creado_por_nombre}${acta.creado_por_cargo ? ` - ${acta.creado_por_cargo}` : ''}`
     : acta.creado_por_email || '';
@@ -513,6 +538,15 @@ export function ActaDocument({
             </span>
           )}
 
+          {isEditing && !readOnly && (
+            <>
+              <span className="text-slate-300">|</span>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold bg-[#EBF3FA] text-[#003366] border border-[#0066B3]/40 rounded-xs">
+                <Pencil className="w-3 h-3 text-[#0066B3]" />
+                Editando {acta.numero_registro}
+              </span>
+            </>
+          )}
           <span className="text-slate-300">|</span>
           <span className="text-slate-600 tabular-nums">
             {acta.items.length} ítem(s) · {totalPrintPages} hoja(s) A4 al imprimir
@@ -528,7 +562,7 @@ export function ActaDocument({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!readOnly && (
+          {!readOnly && !isEditing && (
             <button
               type="button"
               onClick={onNewActa}
@@ -562,19 +596,41 @@ export function ActaDocument({
             {exportingPdf ? 'Generando PDF...' : 'Imprimir / Guardar PDF'}
           </button>
 
+          {!readOnly && isEditing && onCancelEdit && (
+            <button
+              type="button"
+              onClick={onCancelEdit}
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <X className="w-3.5 h-3.5" />
+              Cancelar Edición
+            </button>
+          )}
+
           {!readOnly && (
             <button
               type="button"
               onClick={onSave}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#003366] hover:bg-[#004488] disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                isEditing
+                  ? 'bg-[#0066B3] hover:bg-[#005599]'
+                  : 'bg-[#003366] hover:bg-[#004488]'
+              }`}
             >
               {saving ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
                 <Save className="w-3.5 h-3.5" />
               )}
-              {saving ? 'Guardando...' : acta.id ? 'Actualizar Acta' : 'Guardar en Nube'}
+              {saving
+                ? isEditing
+                  ? 'Actualizando...'
+                  : 'Guardando...'
+                : isEditing
+                  ? 'Actualizar Acta'
+                  : 'Guardar en Nube'}
             </button>
           )}
         </div>
@@ -591,48 +647,96 @@ export function ActaDocument({
                     <img
                       src={customLogoUrl}
                       alt="Logo principal"
+                      crossOrigin="anonymous"
                       className="h-9 max-w-[140px] w-auto object-contain shrink-0"
                     />
                   ) : (
                     <SepconLogo className="h-9 w-auto shrink-0" />
                   )}
-                  <PluspetrolLogo className="h-9 w-auto shrink-0" />
+                  <PluspetrolLogo
+                    src={customPluspetrolLogoUrl}
+                    className="h-9 max-w-[146px] w-auto object-contain shrink-0"
+                  />
                 </div>
 
-                {isAdmin && !readOnly && onUploadLogo && (
-                  <div className="no-print flex items-center gap-1.5">
-                    <input
-                      ref={logoInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handleLogoFileChange}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={uploadingLogo}
-                      onClick={() => logoInputRef.current?.click()}
-                      className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#003366]/80 hover:text-[#003366] bg-[#EBF3FA]/80 hover:bg-[#D8E8F7] border border-[#0066B3]/25 rounded-xs transition-colors cursor-pointer disabled:opacity-60"
-                      title="Cambiar logo principal en todas las actas y vistas previas (solo administrador)"
-                    >
-                      {uploadingLogo ? (
-                        <Loader2 className="w-2.5 h-2.5 animate-spin" />
-                      ) : (
-                        <Camera className="w-2.5 h-2.5 text-[#0066B3]" />
-                      )}
-                      <span>{uploadingLogo ? 'Guardando logo...' : 'Cambiar Logo'}</span>
-                    </button>
+                {isAdmin && !readOnly && (onUploadLogo || onUploadPluspetrolLogo) && (
+                  <div className="no-print flex flex-wrap items-center gap-1.5">
+                    {onUploadLogo && (
+                      <>
+                        <input
+                          ref={logoInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handleLogoFileChange}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          disabled={uploadingLogo}
+                          onClick={() => logoInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#003366]/80 hover:text-[#003366] bg-[#EBF3FA]/80 hover:bg-[#D8E8F7] border border-[#0066B3]/25 rounded-xs transition-colors cursor-pointer disabled:opacity-60"
+                          title="Cambiar logo principal en todas las actas y vistas previas (solo administrador)"
+                        >
+                          {uploadingLogo ? (
+                            <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                          ) : (
+                            <Camera className="w-2.5 h-2.5 text-[#0066B3]" />
+                          )}
+                          <span>{uploadingLogo ? 'Guardando...' : 'Cambiar Logo'}</span>
+                        </button>
 
-                    {customLogoUrl && onResetLogo && (
-                      <button
-                        type="button"
-                        disabled={uploadingLogo}
-                        onClick={() => void onResetLogo()}
-                        className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9.5px] font-medium text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-xs transition-colors cursor-pointer disabled:opacity-50"
-                        title="Restaurar logo por defecto"
-                      >
-                        <RotateCcw className="w-2.5 h-2.5" />
-                      </button>
+                        {customLogoUrl && onResetLogo && (
+                          <button
+                            type="button"
+                            disabled={uploadingLogo}
+                            onClick={() => void onResetLogo()}
+                            className="inline-flex items-center gap-0.5 px-1 py-0.5 text-[9.5px] font-medium text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-xs transition-colors cursor-pointer disabled:opacity-50"
+                            title="Restaurar logo principal por defecto"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {onUploadPluspetrolLogo && (
+                      <>
+                        <input
+                          ref={pluspetrolLogoInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          onChange={handlePluspetrolLogoFileChange}
+                          className="hidden"
+                        />
+                        <button
+                          type="button"
+                          disabled={uploadingPluspetrolLogo}
+                          onClick={() => pluspetrolLogoInputRef.current?.click()}
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#003366]/80 hover:text-[#003366] bg-[#EBF3FA]/80 hover:bg-[#D8E8F7] border border-[#0066B3]/25 rounded-xs transition-colors cursor-pointer disabled:opacity-60"
+                          title="Cambiar logo de Pluspetrol en todas las actas, vistas previas y PDFs (solo administrador)"
+                        >
+                          {uploadingPluspetrolLogo ? (
+                            <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                          ) : (
+                            <Camera className="w-2.5 h-2.5 text-[#0066B3]" />
+                          )}
+                          <span>
+                            {uploadingPluspetrolLogo ? 'Guardando...' : 'Logo Pluspetrol'}
+                          </span>
+                        </button>
+
+                        {customPluspetrolLogoUrl && onResetPluspetrolLogo && (
+                          <button
+                            type="button"
+                            disabled={uploadingPluspetrolLogo}
+                            onClick={() => void onResetPluspetrolLogo()}
+                            className="inline-flex items-center gap-0.5 px-1 py-0.5 text-[9.5px] font-medium text-slate-500 hover:text-red-700 hover:bg-red-50 rounded-xs transition-colors cursor-pointer disabled:opacity-50"
+                            title="Restaurar logo de Pluspetrol por defecto"
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </>
                     )}
                   </div>
                 )}
@@ -757,14 +861,22 @@ export function ActaDocument({
                     </span>
                     <input
                       type="text"
-                      readOnly={readOnly}
+                      readOnly={readOnly || isEditing}
                       value={acta.numero_registro}
                       onChange={(e) => {
+                        if (isEditing) return;
                         onRegistroManualEdit?.();
                         updateField('numero_registro', e.target.value.toUpperCase());
                       }}
+                      title={
+                        isEditing
+                          ? 'El N° de Registro se mantiene intacto al actualizar un acta existente'
+                          : undefined
+                      }
                       placeholder="AD0001"
-                      className="w-full text-center font-extrabold text-[#B91C1C] text-[13px] tracking-wide uppercase font-mono tabular-nums bg-transparent border-b border-[#0066B3]/35 focus:border-[#003366] focus:outline-none"
+                      className={`w-full text-center font-extrabold text-[#B91C1C] text-[13px] tracking-wide uppercase font-mono tabular-nums bg-transparent border-b border-[#0066B3]/35 focus:border-[#003366] focus:outline-none ${
+                        isEditing ? 'cursor-not-allowed opacity-90' : ''
+                      }`}
                     />
                   </div>
                 </div>
@@ -1475,7 +1587,12 @@ export function ActaDocument({
         </div>
 
       {/* HOJAS PAGINADAS PARA IMPRESIÓN NATIVA SI SE ABRE EN PESTAÑA INDEPENDIENTE */}
-      <ActaPrintPages acta={acta} customLogoUrl={customLogoUrl} showOnScreen={false} />
+      <ActaPrintPages
+        acta={acta}
+        customLogoUrl={customLogoUrl}
+        customPluspetrolLogoUrl={customPluspetrolLogoUrl}
+        showOnScreen={false}
+      />
 
       {/* CONTENEDOR OFF-SCREEN DEDICADO PARA CAPTURA PDF LIMPIA EN FORMATO A4 (SIN BOTONES DE EDICIÓN) */}
       {pdfCaptureActa && (
@@ -1487,6 +1604,7 @@ export function ActaDocument({
           <ActaPrintPages
             acta={pdfCaptureActa}
             customLogoUrl={customLogoUrl}
+            customPluspetrolLogoUrl={customPluspetrolLogoUrl}
             showOnScreen
             forPdfCapture
           />
@@ -1498,6 +1616,7 @@ export function ActaDocument({
         <ActaPdfPreviewModal
           acta={acta}
           customLogoUrl={customLogoUrl}
+          customPluspetrolLogoUrl={customPluspetrolLogoUrl}
           onClose={() => setShowPdfPreviewModal(false)}
           onNotify={onNotify}
           onActaHydrated={(hydrated) => onChange(hydrated)}

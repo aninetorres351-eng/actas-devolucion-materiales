@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 export function SepconLogo({ className = 'h-9 w-auto' }: { className?: string }) {
   return (
     <svg
@@ -27,7 +29,33 @@ export function SepconLogo({ className = 'h-9 w-auto' }: { className?: string })
   );
 }
 
-export function PluspetrolLogo({ className = 'h-9 w-auto' }: { className?: string }) {
+export function PluspetrolLogo({
+  className = 'h-9 w-auto',
+  src,
+}: {
+  className?: string;
+  src?: string | null;
+}) {
+  const cleanSrc = (src || '').trim();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [cleanSrc]);
+
+  if (cleanSrc && !failed) {
+    return (
+      <img
+        src={cleanSrc}
+        alt="Pluspetrol"
+        crossOrigin="anonymous"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        className={`${className} object-contain`}
+      />
+    );
+  }
+
   return (
     <svg
       viewBox="0 0 156 42"

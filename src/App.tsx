@@ -145,11 +145,22 @@ function hasPersistedFirebaseSession(): boolean {
 }
 
 const LOCAL_LOGO_KEY = 'ltorres_custom_logo_v1';
+const LOCAL_PLUSPETROL_LOGO_KEY = 'ltorres_pluspetrol_logo_v1';
 const getLocalDefaultSigKey = (uid: string) => `ltorres_default_sig_${uid}`;
 
 function readLocalLogo(): string | null {
   try {
     return typeof window !== 'undefined' ? window.localStorage.getItem(LOCAL_LOGO_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+function readLocalPluspetrolLogo(): string | null {
+  try {
+    return typeof window !== 'undefined'
+      ? window.localStorage.getItem(LOCAL_PLUSPETROL_LOGO_KEY)
+      : null;
   } catch {
     return null;
   }
@@ -218,6 +229,9 @@ function MainApp() {
 
   const [activeTab, setActiveTab] = useState<AppTab>('editor');
   const [readerOpenedActa, setReaderOpenedActa] = useState(false);
+  const [editingActaId, setEditingActaId] = useState<string | null>(null);
+  const [editingOriginalRegistro, setEditingOriginalRegistro] = useState<string | null>(null);
+  const [openedReadOnly, setOpenedReadOnly] = useState(false);
 
   const [acta, setActa] = useState<ActaDevolucion>(() => createDefaultActa());
   const [cloudActas, setCloudActas] = useState<ActaDevolucion[]>([]);
@@ -228,6 +242,10 @@ function MainApp() {
 
   const [customLogoUrl, setCustomLogoUrl] = useState<string | null>(() => readLocalLogo());
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [customPluspetrolLogoUrl, setCustomPluspetrolLogoUrl] = useState<string | null>(() =>
+    readLocalPluspetrolLogo()
+  );
+  const [uploadingPluspetrolLogo, setUploadingPluspetrolLogo] = useState(false);
   const [savingDefaultSignature, setSavingDefaultSignature] = useState(false);
 
   // Evita volver a autocompletar si el admin limpió o cambió manualmente el firmante en el borrador actual
@@ -482,16 +500,30 @@ function MainApp() {
       configRef,
       (snap) => {
         if (snap.exists()) {
-          const data = snap.data() as { logoDataUrl?: string };
-          const remoteLogo = typeof data.logoDataUrl === 'string' && data.logoDataUrl.trim()
-            ? data.logoDataUrl.trim()
-            : null;
+          const data = snap.data() as {
+            logoDataUrl?: string;
+            pluspetrolLogoDataUrl?: string;
+          };
+          const remoteLogo =
+            typeof data.logoDataUrl === 'string' && data.logoDataUrl.trim()
+              ? data.logoDataUrl.trim()
+              : null;
           setCustomLogoUrl(remoteLogo);
+          const remotePluspetrolLogo =
+            typeof data.pluspetrolLogoDataUrl === 'string' && data.pluspetrolLogoDataUrl.trim()
+              ? data.pluspetrolLogoDataUrl.trim()
+              : null;
+          setCustomPluspetrolLogoUrl(remotePluspetrolLogo);
           try {
             if (remoteLogo) {
               window.localStorage.setItem(LOCAL_LOGO_KEY, remoteLogo);
             } else {
               window.localStorage.removeItem(LOCAL_LOGO_KEY);
+            }
+            if (remotePluspetrolLogo) {
+              window.localStorage.setItem(LOCAL_PLUSPETROL_LOGO_KEY, remotePluspetrolLogo);
+            } else {
+              window.localStorage.removeItem(LOCAL_PLUSPETROL_LOGO_KEY);
             }
           } catch {
             // Ignorar error de localStorage
@@ -546,7 +578,7 @@ function MainApp() {
 
   // Autocompletar creador, firmante por defecto y firma predeterminada del admin en actas nuevas sin guardar
   useEffect(() => {
-    if (!firebaseUser || !userProfile || acta.created_at) return;
+    if (!firebaseUser || !userProfile || editingActaId !== null || acta.created_at) return;
 
     setActa((prev) => {
       if (prev.created_at) return prev;
@@ -616,10 +648,18 @@ function MainApp() {
 
       return changed ? next : prev;
     });
-  }, [firebaseUser, userProfile, acta.created_at]);
+  }, [firebaseUser, userProfile, editingActaId, acta.created_at]);
 
   useEffect(() => {
-    if (!firebaseUser || !userProfile || acta.created_at || !autoCorrelativeEnabled) return;
+    if (
+      !firebaseUser ||
+      !userProfile ||
+      editingActaId !== null ||
+      acta.created_at ||
+      !autoCorrelativeEnabled
+    ) {
+      return;
+    }
     const currentKey = resolveCostCenterKey(acta);
     const nextRegistro = computeNextRegistroNumber(cloudActas, currentKey);
     if (acta.numero_registro !== nextRegistro) {
@@ -627,7 +667,7 @@ function MainApp() {
         prev.created_at ? prev : { ...prev, numero_registro: nextRegistro }
       );
     }
-  }, [cloudActas, firebaseUser, userProfile, acta, autoCorrelativeEnabled]);
+  }, [cloudActas, firebaseUser, userProfile, editingActaId, acta, autoCorrelativeEnabled]);
 
   const getNextRegistroForCostCenter = useCallback(
     (costCenterKey: CostCenterKey) => computeNextRegistroNumber(cloudActas, costCenterKey),
@@ -647,12 +687,16 @@ function MainApp() {
       }
 
       try {
-        await setDoc(doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID), {
-          logoDataUrl: optimized.dataUrl,
-          logoName: optimized.fileName,
-          updated_at: new Date().toISOString(),
-          updated_by: firebaseUser?.email || '',
-        });
+        await setDoc(
+          doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID),
+          {
+            logoDataUrl: optimized.dataUrl,
+            logoName: optimized.fileName,
+            updated_at: new Date().toISOString(),
+            updated_by: firebaseUser?.email || '',
+          },
+          { merge: true }
+        );
         showToast(
           'success',
           'Logo principal actualizado en Cloud Firestore. Se mostrará en todas las actas y vistas previas.'
@@ -686,7 +730,20 @@ function MainApp() {
         // Ignorar
       }
       try {
-        await deleteDoc(doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID));
+        if (customPluspetrolLogoUrl) {
+          await setDoc(
+            doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID),
+            {
+              logoDataUrl: '',
+              logoName: '',
+              updated_at: new Date().toISOString(),
+              updated_by: firebaseUser?.email || '',
+            },
+            { merge: true }
+          );
+        } else {
+          await deleteDoc(doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID));
+        }
         showToast('info', 'Logo restaurado al formato por defecto.');
       } catch (err) {
         if (isPermissionDeniedError(err)) {
@@ -699,6 +756,95 @@ function MainApp() {
       showToast('error', err instanceof Error ? err.message : 'No se pudo restaurar el logo.');
     } finally {
       setUploadingLogo(false);
+    }
+  };
+
+  const handleUploadPluspetrolLogo = async (file: File) => {
+    if (!isAdmin) return;
+    setUploadingPluspetrolLogo(true);
+    try {
+      const optimized = await compressLogoToDataUrl(file);
+      setCustomPluspetrolLogoUrl(optimized.dataUrl);
+      try {
+        window.localStorage.setItem(LOCAL_PLUSPETROL_LOGO_KEY, optimized.dataUrl);
+      } catch {
+        // Ignorar cuota local
+      }
+
+      try {
+        await setDoc(
+          doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID),
+          {
+            pluspetrolLogoDataUrl: optimized.dataUrl,
+            pluspetrolLogoName: optimized.fileName,
+            updated_at: new Date().toISOString(),
+            updated_by: firebaseUser?.email || '',
+          },
+          { merge: true }
+        );
+        showToast(
+          'success',
+          'Logo de Pluspetrol actualizado en Cloud Firestore para todas las actas y PDFs.'
+        );
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          showToast(
+            'info',
+            'Logo de Pluspetrol aplicado en este equipo. Publica firestore.rules en Firebase Console para sincronizarlo en todos los dispositivos.'
+          );
+        } else {
+          throw err;
+        }
+      }
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'No se pudo cargar el logo de Pluspetrol.';
+      showToast('error', msg);
+    } finally {
+      setUploadingPluspetrolLogo(false);
+    }
+  };
+
+  const handleResetPluspetrolLogo = async () => {
+    if (!isAdmin) return;
+    setUploadingPluspetrolLogo(true);
+    try {
+      setCustomPluspetrolLogoUrl(null);
+      try {
+        window.localStorage.removeItem(LOCAL_PLUSPETROL_LOGO_KEY);
+      } catch {
+        // Ignorar
+      }
+      try {
+        if (customLogoUrl) {
+          await setDoc(
+            doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID),
+            {
+              pluspetrolLogoDataUrl: '',
+              pluspetrolLogoName: '',
+              updated_at: new Date().toISOString(),
+              updated_by: firebaseUser?.email || '',
+            },
+            { merge: true }
+          );
+        } else {
+          await deleteDoc(doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID));
+        }
+        showToast('info', 'Logo de Pluspetrol restaurado al formato por defecto.');
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          showToast('info', 'Logo de Pluspetrol restaurado localmente.');
+        } else {
+          throw err;
+        }
+      }
+    } catch (err: unknown) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo restaurar el logo de Pluspetrol.'
+      );
+    } finally {
+      setUploadingPluspetrolLogo(false);
     }
   };
 
@@ -781,8 +927,13 @@ function MainApp() {
   };
 
   const handleSaveActa = async () => {
-    if (isReader) {
-      showToast('error', 'Tu rol es Solo Lectura y no tiene permisos para guardar.');
+    if (isReader || openedReadOnly) {
+      showToast(
+        'error',
+        isReader
+          ? 'Tu rol es Solo Lectura y no tiene permisos para guardar.'
+          : 'Solo el administrador o el creador puede editar esta acta.'
+      );
       return;
     }
 
@@ -801,8 +952,12 @@ function MainApp() {
       const nowDate = new Date();
       const nowIso = nowDate.toISOString();
       const nowDateTime = formatDateTimeAmPm(nowDate);
-      const actaId = acta.id || crypto.randomUUID();
-      const isUpdate = Boolean(acta.created_at);
+      const isUpdate = Boolean(editingActaId || acta.created_at);
+      const actaId = editingActaId || acta.id || crypto.randomUUID();
+      const preservedRegistro =
+        editingActaId !== null && editingOriginalRegistro
+          ? editingOriginalRegistro
+          : acta.numero_registro;
       const cleanedMedia = stripBase64FromMetadata(acta.fotos, acta.pdfs);
 
       // Fecha y hora automática (DD/MM/AAAA HH:MM AM/PM) en el bloque de firma al guardar
@@ -839,6 +994,7 @@ function MainApp() {
       const payload: ActaDevolucion = stripUndefined({
         ...acta,
         id: actaId,
+        numero_registro: preservedRegistro,
         firmas: stampedFirmas,
         fotos: cleanedMedia.fotos,
         pdfs: cleanedMedia.pdfs,
@@ -882,7 +1038,12 @@ function MainApp() {
           }
         }
         setActa(hydratedState);
-        showToast('success', `Acta ${acta.numero_registro} actualizada (${stampedAlmacen.fecha}).`);
+        setEditingActaId(actaId);
+        setEditingOriginalRegistro(preservedRegistro);
+        showToast(
+          'success',
+          `Acta ${preservedRegistro} actualizada correctamente (${stampedAlmacen.fecha}).`
+        );
       } else {
         try {
           await setDoc(docRef, payload);
@@ -898,7 +1059,9 @@ function MainApp() {
           }
         }
         setActa(hydratedState);
-        showToast('success', `Acta ${acta.numero_registro} guardada (${nowDateTime}).`);
+        setEditingActaId(actaId);
+        setEditingOriginalRegistro(preservedRegistro);
+        showToast('success', `Acta ${preservedRegistro} guardada (${nowDateTime}).`);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error inesperado al guardar en Firestore.';
@@ -908,71 +1071,143 @@ function MainApp() {
     }
   };
 
+  const resetFormToBlankActa = useCallback(
+    (toastMessage?: string) => {
+      if (isReader) return;
+      const defaultKey: CostCenterKey = '4500.04';
+      const nextReg = computeNextRegistroNumber(cloudActas, defaultKey);
+      const base = createDefaultActa(firebaseUser?.email || '', nextReg, defaultKey);
+
+      base.creado_por_nombre = userProfile?.nombre || (isAdmin ? ADMIN_DEFAULT_NAME : '');
+      base.creado_por_cargo = userProfile?.cargo || (isAdmin ? ADMIN_DEFAULT_CARGO : '');
+
+      if (isAdmin) {
+        const defSig = userProfile?.firma_predeterminada;
+        const hasDef = hasSignatureData(defSig);
+        base.firmas.almacen = {
+          fecha: formatDateTimeAmPm(),
+          firmaTipo: hasDef && defSig ? defSig.firmaTipo : 'draw',
+          firmaImagen: hasDef && defSig && defSig.firmaTipo === 'draw' ? defSig.firmaImagen : '',
+          firmaTexto: hasDef && defSig && defSig.firmaTipo === 'text' ? defSig.firmaTexto : '',
+          nombre: ADMIN_DEFAULT_NAME,
+          cargo: userProfile?.cargo || ADMIN_DEFAULT_CARGO,
+        };
+      } else {
+        base.firmas.almacen = {
+          fecha: '',
+          firmaTipo: 'draw',
+          firmaImagen: '',
+          firmaTexto: '',
+          nombre: '',
+          cargo: '',
+        };
+      }
+
+      adminDraftSignerInitRef.current = true;
+      adminClearedSigRef.current = false;
+      setEditingActaId(null);
+      setEditingOriginalRegistro(null);
+      setOpenedReadOnly(false);
+      setAutoCorrelativeEnabled(true);
+      setActa(base);
+      setActiveTab('editor');
+      showToast(
+        'info',
+        toastMessage || `Formulario listo para una nueva Acta (${nextReg}).`
+      );
+    },
+    [cloudActas, firebaseUser?.email, isAdmin, isReader, userProfile]
+  );
+
   const handleNewActa = () => {
-    if (isReader) return;
-    const defaultKey: CostCenterKey = '4500.04';
-    const nextReg = computeNextRegistroNumber(cloudActas, defaultKey);
-    const base = createDefaultActa(firebaseUser?.email || '', nextReg, defaultKey);
-
-    base.creado_por_nombre = userProfile?.nombre || (isAdmin ? ADMIN_DEFAULT_NAME : '');
-    base.creado_por_cargo = userProfile?.cargo || (isAdmin ? ADMIN_DEFAULT_CARGO : '');
-
-    if (isAdmin) {
-      const defSig = userProfile?.firma_predeterminada;
-      const hasDef = hasSignatureData(defSig);
-      base.firmas.almacen = {
-        fecha: formatDateTimeAmPm(),
-        firmaTipo: hasDef && defSig ? defSig.firmaTipo : 'draw',
-        firmaImagen: hasDef && defSig && defSig.firmaTipo === 'draw' ? defSig.firmaImagen : '',
-        firmaTexto: hasDef && defSig && defSig.firmaTipo === 'text' ? defSig.firmaTexto : '',
-        nombre: ADMIN_DEFAULT_NAME,
-        cargo: userProfile?.cargo || ADMIN_DEFAULT_CARGO,
-      };
-    } else {
-      base.firmas.almacen = {
-        fecha: '',
-        firmaTipo: 'draw',
-        firmaImagen: '',
-        firmaTexto: '',
-        nombre: '',
-        cargo: '',
-      };
-    }
-
-    adminDraftSignerInitRef.current = true;
-    adminClearedSigRef.current = false;
-    setAutoCorrelativeEnabled(true);
-    setActa(base);
-    setActiveTab('editor');
-    showToast(
-      'info',
-      `Formulario listo para una nueva Acta (${nextReg}).`
-    );
+    resetFormToBlankActa();
   };
 
-  const handleOpenActaFromHistory = async (selected: ActaDevolucion) => {
+  const handleCancelEdit = () => {
+    resetFormToBlankActa('Edición cancelada. Formulario limpio listo para una nueva acta.');
+  };
+
+  const cloneActaForForm = (selected: ActaDevolucion): ActaDevolucion => ({
+    ...selected,
+    items: (selected.items || []).map((row, idx) => ({
+      ...row,
+      id: row.id || crypto.randomUUID(),
+      item: row.item || idx + 1,
+    })),
+    fotos: (selected.fotos || []).map((f) => ({ ...f })),
+    pdfs: (selected.pdfs || []).map((p) => ({ ...p })),
+    enlaces: (selected.enlaces || []).map((l) => ({ ...l })),
+    firmas: {
+      almacen: { ...(selected.firmas?.almacen || createDefaultActa().firmas.almacen) },
+      qaqc: { ...(selected.firmas?.qaqc || createDefaultActa().firmas.qaqc) },
+      logistica: { ...(selected.firmas?.logistica || createDefaultActa().firmas.logistica) },
+    },
+  });
+
+  const canUserEditActa = useCallback(
+    (target: ActaDevolucion): boolean => {
+      if (isReader) return false;
+      if (isAdmin) return true;
+      const myEmail = (firebaseUser?.email || '').trim().toLowerCase();
+      const targetEmail = (target.creado_por_email || '').trim().toLowerCase();
+      return (
+        (Boolean(firebaseUser?.uid) && target.creado_por_id === firebaseUser?.uid) ||
+        (Boolean(myEmail) && targetEmail === myEmail)
+      );
+    },
+    [firebaseUser?.email, firebaseUser?.uid, isAdmin, isReader]
+  );
+
+  const loadActaIntoEditor = async (selected: ActaDevolucion, editMode: boolean) => {
+    const cloned = cloneActaForForm(selected);
     setAutoCorrelativeEnabled(false);
     adminDraftSignerInitRef.current = true;
     adminClearedSigRef.current = true;
-    setActa(selected);
+    setEditingActaId(editMode && cloned.id ? cloned.id : null);
+    setEditingOriginalRegistro(editMode && cloned.numero_registro ? cloned.numero_registro : null);
+    setOpenedReadOnly(!editMode);
+    setActa(cloned);
     if (isReader) {
       setReaderOpenedActa(true);
     }
     setActiveTab('editor');
     window.scrollTo({ top: 0, behavior: 'smooth' });
 
+    if (editMode) {
+      showToast(
+        'info',
+        `Editando Acta ${cloned.numero_registro}. Los cambios actualizarán el registro existente.`
+      );
+    }
+
     try {
-      const hydrated = await hydrateActaAttachments(selected);
+      const hydrated = await hydrateActaAttachments(cloned);
       setActa((prev) => (prev.id === hydrated.id ? hydrated : prev));
     } catch {
       // Error ya manejado por handleFirestoreError
     }
   };
 
+  const handleEditActaFromHistory = async (selected: ActaDevolucion) => {
+    if (!canUserEditActa(selected)) {
+      showToast('error', 'Solo el administrador o el creador del acta pueden editarla.');
+      return;
+    }
+    await loadActaIntoEditor(selected, true);
+  };
+
+  const handleOpenActaFromHistory = async (selected: ActaDevolucion) => {
+    const allowEdit = canUserEditActa(selected);
+    await loadActaIntoEditor(selected, allowEdit);
+  };
+
   const handleSignOut = async () => {
     await signOut(auth);
     adminDraftSignerInitRef.current = false;
     adminClearedSigRef.current = false;
+    setEditingActaId(null);
+    setEditingOriginalRegistro(null);
+    setOpenedReadOnly(false);
     setFirebaseUser(null);
     setUserProfile(null);
     setActa(createDefaultActa());
@@ -1047,7 +1282,13 @@ function MainApp() {
             {!isReader && (
               <button
                 type="button"
-                onClick={() => setActiveTab('editor')}
+                onClick={() => {
+                  if (openedReadOnly) {
+                    resetFormToBlankActa();
+                  } else {
+                    setActiveTab('editor');
+                  }
+                }}
                 className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded transition-colors cursor-pointer whitespace-nowrap ${
                   activeTab === 'editor'
                     ? 'bg-[#0066B3] text-white shadow-xs'
@@ -1169,9 +1410,11 @@ function MainApp() {
         ) : activeTab === 'editor' && (!isReader || readerOpenedActa) ? (
           <ActaDocument
             acta={acta}
+            editingActaId={editingActaId}
             onChange={setActa}
             onSave={handleSaveActa}
             onNewActa={handleNewActa}
+            onCancelEdit={handleCancelEdit}
             getNextRegistro={getNextRegistroForCostCenter}
             onRegistroManualEdit={() => setAutoCorrelativeEnabled(false)}
             onCostCenterAutoNumber={() => setAutoCorrelativeEnabled(true)}
@@ -1180,6 +1423,10 @@ function MainApp() {
             uploadingLogo={uploadingLogo}
             onUploadLogo={handleUploadCustomLogo}
             onResetLogo={handleResetCustomLogo}
+            customPluspetrolLogoUrl={customPluspetrolLogoUrl}
+            uploadingPluspetrolLogo={uploadingPluspetrolLogo}
+            onUploadPluspetrolLogo={handleUploadPluspetrolLogo}
+            onResetPluspetrolLogo={handleResetPluspetrolLogo}
             hasDefaultSignature={hasSignatureData(userProfile.firma_predeterminada)}
             savingDefaultSignature={savingDefaultSignature}
             onSaveDefaultSignature={async (sig) => handleSaveDefaultSignature(sig)}
@@ -1188,23 +1435,27 @@ function MainApp() {
               if (isAdmin) adminClearedSigRef.current = true;
             }}
             onBackToHistory={
-              isReader
+              isReader || openedReadOnly
                 ? () => {
                     setActiveTab('historial');
                     setReaderOpenedActa(false);
                   }
                 : undefined
             }
-            readOnly={isReader}
+            readOnly={isReader || openedReadOnly}
             saving={saving}
             onNotify={showToast}
           />
         ) : (
           <HistorialActas
             onOpenActa={handleOpenActaFromHistory}
+            onEditActa={handleEditActaFromHistory}
             canEdit={!isReader}
+            isAdmin={isAdmin}
+            currentUserId={firebaseUser.uid}
             currentUserEmail={firebaseUser.email || ''}
             customLogoUrl={customLogoUrl}
+            customPluspetrolLogoUrl={customPluspetrolLogoUrl}
             profilesByEmail={profilesByEmail}
             onNotify={showToast}
           />

@@ -134,13 +134,19 @@ service cloud.firestore {
         && request.resource.data.adminUid == request.auth.uid;
     }
 
-    // Configuración global (logo dinámico del acta, editable solo por administrador)
+    // Configuración global (logos dinámicos del acta, editable solo por administrador)
     match /sistema/configuracion {
       allow get: if isSignedIn();
       allow create, update: if isAdmin()
-        && incoming().keys().hasOnly(['logoDataUrl', 'logoName', 'updated_at', 'updated_by'])
+        && incoming().keys().hasOnly([
+          'logoDataUrl', 'logoName',
+          'pluspetrolLogoDataUrl', 'pluspetrolLogoName',
+          'updated_at', 'updated_by'
+        ])
         && (!('logoDataUrl' in incoming()) || (incoming().logoDataUrl is string && incoming().logoDataUrl.size() <= 350000))
         && (!('logoName' in incoming()) || (incoming().logoName is string && incoming().logoName.size() <= 200))
+        && (!('pluspetrolLogoDataUrl' in incoming()) || (incoming().pluspetrolLogoDataUrl is string && incoming().pluspetrolLogoDataUrl.size() <= 350000))
+        && (!('pluspetrolLogoName' in incoming()) || (incoming().pluspetrolLogoName is string && incoming().pluspetrolLogoName.size() <= 200))
         && (!('updated_at' in incoming()) || (incoming().updated_at is string && incoming().updated_at.size() <= 60))
         && (!('updated_by' in incoming()) || (incoming().updated_by is string && incoming().updated_by.size() <= 160));
       allow delete: if isAdmin();

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Camera, ImageOff, Loader2 } from 'lucide-react';
-import type { ActaDevolucion, ActaItem, SignatureData } from '../types/acta';
+import type { ActaDevolucion, ActaFoto, ActaItem, SignatureData } from '../types/acta';
 import { PluspetrolLogo, SepconLogo } from './CorporateLogos';
 
 interface ActaPrintPagesProps {
   acta: ActaDevolucion;
   customLogoUrl?: string | null;
+  customPluspetrolLogoUrl?: string | null;
   showOnScreen?: boolean;
   forPdfCapture?: boolean;
   hydratingAttachments?: boolean;
@@ -18,33 +19,117 @@ interface PrintPageChunk {
   pageNumber: number;
   totalPages: number;
   rows: Array<{ itemNumber: number; data: ActaItem | null }>;
+  filledCount: number;
+  emptySlots: number;
+}
+
+export interface DistributedPhotoItem {
+  foto: ActaFoto;
+  globalIndex: number;
+}
+
+function isMeaningfulDashField(value?: string): boolean {
+  const clean = (value || '').trim();
+  return clean.length > 0 && clean !== '-' && clean !== '—';
+}
+
+export function isItemPopulated(item?: ActaItem | null): boolean {
+  if (!item) return false;
+  return (
+    Boolean((item.descripcion || '').trim()) ||
+    Boolean((item.codigo_sistema || '').trim()) ||
+    Boolean((item.codigo_ppc || '').trim()) ||
+    Boolean((item.observaciones || '').trim()) ||
+    isMeaningfulDashField(item.tag) ||
+    isMeaningfulDashField(item.colada) ||
+    isMeaningfulDashField(item.serie)
+  );
 }
 
 export function buildPaginatedPages(items: ActaItem[]): PrintPageChunk[] {
-  const totalPages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
+  const list = items || [];
+  let lastPopulatedIdx = -1;
+  for (let i = list.length - 1; i >= 0; i--) {
+    if (isItemPopulated(list[i])) {
+      lastPopulatedIdx = i;
+      break;
+    }
+  }
+
+  const effectiveItems = lastPopulatedIdx >= 0 ? list.slice(0, lastPopulatedIdx + 1) : [];
+  const totalPages = Math.max(1, Math.ceil(effectiveItems.length / ITEMS_PER_PAGE));
   const pages: PrintPageChunk[] = [];
 
   for (let p = 0; p < totalPages; p++) {
     const startIdx = p * ITEMS_PER_PAGE;
-    const slice = items.slice(startIdx, startIdx + ITEMS_PER_PAGE);
+    const slice = effectiveItems.slice(startIdx, startIdx + ITEMS_PER_PAGE);
+    const isLast = p === totalPages - 1;
     const rows: Array<{ itemNumber: number; data: ActaItem | null }> = [];
 
-    for (let slot = 0; slot < ITEMS_PER_PAGE; slot++) {
-      const itemData = slice[slot] || null;
-      rows.push({
-        itemNumber: startIdx + slot + 1,
-        data: itemData,
-      });
+    if (isLast) {
+      for (let slot = 0; slot < slice.length; slot++) {
+        rows.push({
+          itemNumber: startIdx + slot + 1,
+          data: slice[slot],
+        });
+      }
+    } else {
+      for (let slot = 0; slot < ITEMS_PER_PAGE; slot++) {
+        rows.push({
+          itemNumber: startIdx + slot + 1,
+          data: slice[slot] || null,
+        });
+      }
     }
+
+    const filledCount = slice.length;
+    const emptySlots = Math.max(0, ITEMS_PER_PAGE - filledCount);
 
     pages.push({
       pageNumber: p + 1,
       totalPages,
       rows,
+      filledCount,
+      emptySlots,
     });
   }
 
   return pages;
+}
+
+/**
+ * Distribuye secuencialmente las fotografías / sustentos a lo largo de todas
+ * las páginas generadas del acta en lugar de agruparlas solo en la hoja final.
+ */
+export function distributePhotosAcrossPages(
+  fotos: ActaFoto[],
+  totalPages: number
+): DistributedPhotoItem[][] {
+  const safePages = Math.max(1, totalPages);
+  const buckets: DistributedPhotoItem[][] = Array.from({ length: safePages }, () => []);
+  if (!fotos || fotos.length === 0) return buckets;
+
+  if (safePages === 1) {
+    buckets[0] = fotos.map((foto, idx) => ({ foto, globalIndex: idx + 1 }));
+    return buckets;
+  }
+
+  const base = Math.floor(fotos.length / safePages);
+  const remainder = fotos.length % safePages;
+  let cursor = 0;
+
+  for (let p = 0; p < safePages; p++) {
+    const countForPage = base + (p < remainder ? 1 : 0);
+    for (let k = 0; k < countForPage && cursor < fotos.length; k++) {
+      buckets[p].push({
+        foto: fotos[cursor],
+        globalIndex: cursor + 1,
+      });
+      cursor += 1;
+    }
+  }
+
+  return buckets;
 }
 
 interface SafePrintImageProps {
@@ -190,6 +275,7 @@ function PrintSignatureColumn({
 export function ActaPrintPages({
   acta,
   customLogoUrl,
+  customPluspetrolLogoUrl,
   showOnScreen = false,
   forPdfCapture = false,
   hydratingAttachments = false,
@@ -198,34 +284,47 @@ export function ActaPrintPages({
   const pages = buildPaginatedPages(acta.items || []);
   const fotos = acta.fotos || [];
   const pdfs = acta.pdfs || [];
-  const photoGridCols =
-    fotos.length <= 2
-      ? 'grid-cols-2'
-      : fotos.length === 3
-        ? 'grid-cols-3'
-        : 'grid-cols-4';
-  const photoBoxHeight =
-    fotos.length <= 4 ? 'h-[112px]' : fotos.length <= 8 ? 'h-[98px]' : 'h-[82px]';
+  const photoBuckets = distributePhotosAcrossPages(fotos, pages.length);
 
   return (
     <div className={showOnScreen ? 'flex flex-col gap-6' : 'hidden print:block'}>
-      {pages.map((page) => {
+      {pages.map((page, pageIdx) => {
         const isLastPage = page.pageNumber === page.totalPages;
         const pageLabel = `${page.pageNumber}/${page.totalPages}`;
+        const pagePhotos = photoBuckets[pageIdx] || [];
+        const hasDiagonalClosure = isLastPage && page.emptySlots > 0;
+        const pagePhotoCols =
+          pagePhotos.length <= 2
+            ? 'grid-cols-2'
+            : pagePhotos.length === 3
+              ? 'grid-cols-3'
+              : 'grid-cols-4';
+        const pagePhotoHeight =
+          pagePhotos.length <= 4
+            ? 'h-[104px]'
+            : pagePhotos.length <= 8
+              ? 'h-[88px]'
+              : 'h-[74px]';
+        const photoRangeLabel =
+          pagePhotos.length === 1
+            ? `Foto ${pagePhotos[0].globalIndex} de ${fotos.length}`
+            : pagePhotos.length > 1
+              ? `Fotos ${pagePhotos[0].globalIndex}–${pagePhotos[pagePhotos.length - 1].globalIndex} de ${fotos.length}`
+              : '';
 
         return (
           <section
             key={page.pageNumber}
-            className={`print-page bg-white text-[#002244] ${
+            className={`print-page bg-white text-[#002244] flex flex-col ${
               forPdfCapture
-                ? 'p-4 w-[1120px]'
+                ? 'p-4 w-[1120px] min-h-[750px]'
                 : showOnScreen
-                  ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 min-w-[1060px] max-w-[1340px] mx-auto w-full'
-                  : 'w-full'
+                  ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 min-w-[1060px] max-w-[1340px] min-h-[735px] mx-auto w-full'
+                  : 'w-full min-h-[192mm]'
             }`}
           >
             {/* 1. ENCABEZADO SUPERIOR */}
-            <div className="grid grid-cols-12 items-start gap-2 pb-1.5">
+            <div className="shrink-0 grid grid-cols-12 items-start gap-2 pb-1.5">
               <div className="col-span-3 flex items-center gap-2.5 pt-0.5">
                 {customLogoUrl ? (
                   <SafePrintImage
@@ -240,7 +339,19 @@ export function ActaPrintPages({
                 ) : (
                   <SepconLogo className="h-8 w-auto shrink-0" />
                 )}
-                <PluspetrolLogo className="h-8 w-auto shrink-0" />
+                {customPluspetrolLogoUrl ? (
+                  <SafePrintImage
+                    src={customPluspetrolLogoUrl}
+                    alt="Pluspetrol"
+                    className="h-8 max-w-[140px] w-auto object-contain shrink-0"
+                    forPdfCapture={forPdfCapture}
+                    compactFallback
+                    fallbackLabel="Pluspetrol"
+                    onSettled={onImageSettled}
+                  />
+                ) : (
+                  <PluspetrolLogo className="h-8 w-auto shrink-0" />
+                )}
               </div>
 
               <div className="col-span-6 flex flex-col items-center justify-center pt-1">
@@ -359,9 +470,13 @@ export function ActaPrintPages({
               </div>
             </div>
 
-            {/* 4. TABLA DE EXACTAMENTE 10 FILAS POR HOJA */}
-            <div className="mt-1 border border-[#003366]/35">
-              <table className="w-full border-collapse text-[8.5px]">
+            {/* 4. TABLA DE ÍTEMS (OCUPA EL ESPACIO DISPONIBLE HASTA FIRMAS EN LA ÚLTIMA HOJA) */}
+            <div
+              className={`mt-1 border border-[#003366]/35 flex flex-col ${
+                isLastPage ? 'flex-1' : 'shrink-0'
+              }`}
+            >
+              <table className="w-full border-collapse text-[8.5px] shrink-0">
                 <thead>
                   <tr className="bg-[#003366] text-white uppercase font-bold text-[8px] tracking-wide">
                     <th className="py-1.5 px-1 border-r border-white/20 w-8 text-center">ITEM</th>
@@ -399,7 +514,9 @@ export function ActaPrintPages({
                   {page.rows.map(({ itemNumber, data }, idx) => (
                     <tr
                       key={itemNumber}
-                      className={`h-[24px] border-t border-[#003366]/15 ${
+                      className={`${
+                        pagePhotos.length > 4 ? 'h-[23px]' : 'h-[26px]'
+                      } border-t border-[#003366]/15 ${
                         idx % 2 === 1 ? 'bg-[#F8FBFE]' : 'bg-white'
                       }`}
                     >
@@ -446,38 +563,71 @@ export function ActaPrintPages({
                   ))}
                 </tbody>
               </table>
+
+              {/* LÍNEA DIAGONAL DE CIERRE (ANULACIÓN DE ESPACIO SOBRANTE EN LA ÚLTIMA PÁGINA) */}
+              {hasDiagonalClosure && (
+                <div
+                  className="flex-1 relative min-h-[42px] w-full bg-white border-t border-[#003366]/25 overflow-hidden"
+                  aria-label="Espacio en blanco anulado con línea diagonal de cierre"
+                >
+                  <svg
+                    className="absolute inset-0 w-full h-full block pointer-events-none"
+                    aria-hidden="true"
+                  >
+                    <line
+                      x1="0"
+                      y1="100%"
+                      x2="100%"
+                      y2="0"
+                      stroke="black"
+                      strokeWidth="1"
+                    />
+                  </svg>
+                </div>
+              )}
             </div>
 
             {/* 5. RECOMENDACIÓN DE ALMACENAMIENTO / COMENTARIOS */}
-            <div className="mt-2">
+            <div className={`shrink-0 ${!isLastPage ? 'mt-auto pt-2' : 'mt-2'}`}>
               <div className="text-[8.5px] font-extrabold text-[#003366] uppercase tracking-wide mb-0.5">
                 RECOMENDACIÓN DE ALMACENAMIENTO / COMENTARIOS :
               </div>
-              <div className="min-h-[26px] text-[9px] text-[#002244] px-1.5 py-0.5 whitespace-pre-wrap">
+              <div className="min-h-[24px] text-[9px] text-[#002244] px-1.5 py-0.5 whitespace-pre-wrap">
                 {acta.comentarios || ''}
               </div>
             </div>
 
-            {/* 6. REGISTRO FOTOGRÁFICO (EN LA ÚLTIMA HOJA, JUSTO ENCIMA DE FIRMAS) */}
-            {isLastPage && fotos.length > 0 && (
-              <div className="mt-2.5 print-break-avoid">
-                <div className="flex items-center gap-1.5 text-[8.5px] font-extrabold text-[#003366] uppercase tracking-wide mb-1">
-                  <Camera className="w-3 h-3 text-[#0066B3] shrink-0" />
-                  <span>REGISTRO FOTOGRÁFICO ({fotos.length})</span>
+            {/* 6. REGISTRO FOTOGRÁFICO / SUSTENTOS (DISTRIBUIDOS EN TODAS LAS PÁGINAS) */}
+            {pagePhotos.length > 0 && (
+              <div className="mt-2 shrink-0 print-photo-block print-break-avoid">
+                <div className="flex items-center justify-between gap-2 text-[8.5px] font-extrabold text-[#003366] uppercase tracking-wide mb-1">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Camera className="w-3 h-3 text-[#0066B3] shrink-0" />
+                    <span>
+                      {page.totalPages > 1
+                        ? `REGISTRO FOTOGRÁFICO / SUSTENTOS — PÁG. ${pageLabel}`
+                        : `REGISTRO FOTOGRÁFICO / SUSTENTOS (${fotos.length})`}
+                    </span>
+                  </span>
+                  {page.totalPages > 1 && photoRangeLabel && (
+                    <span className="text-[7.5px] font-semibold text-[#0066B3] tabular-nums">
+                      {photoRangeLabel}
+                    </span>
+                  )}
                 </div>
-                <div className={`grid ${photoGridCols} gap-2.5`}>
-                  {fotos.map((foto, fotoIdx) => (
+                <div className={`grid ${pagePhotoCols} gap-2`}>
+                  {pagePhotos.map(({ foto, globalIndex }) => (
                     <figure
                       key={foto.id}
-                      className="border border-[#003366]/60 bg-[#F8FBFE] rounded-xs overflow-hidden flex flex-col"
+                      className="print-photo-card print-break-avoid border border-[#003366]/60 bg-[#F8FBFE] rounded-xs overflow-hidden flex flex-col"
                     >
                       <div
-                        className={`${photoBoxHeight} w-full bg-white flex items-center justify-center overflow-hidden p-0.5`}
+                        className={`${pagePhotoHeight} w-full bg-white flex items-center justify-center overflow-hidden p-0.5`}
                       >
                         {foto.url ? (
                           <SafePrintImage
                             src={foto.url}
-                            alt={foto.name || `Foto ${fotoIdx + 1}`}
+                            alt={foto.name || `Foto ${globalIndex}`}
                             className="w-full h-full object-contain"
                             forPdfCapture={forPdfCapture}
                             fallbackLabel="Foto no disponible"
@@ -501,7 +651,7 @@ export function ActaPrintPages({
                         className="px-1.5 py-0.5 bg-[#EBF3FA]/75 border-t border-[#003366]/20 text-[7.5px] font-semibold text-[#002244] truncate"
                         title={foto.name}
                       >
-                        {fotoIdx + 1}. {foto.name || `Evidencia ${fotoIdx + 1}`}
+                        {globalIndex}. {foto.name || `Evidencia ${globalIndex}`}
                       </figcaption>
                     </figure>
                   ))}
@@ -510,7 +660,7 @@ export function ActaPrintPages({
             )}
 
             {/* 7. BLOQUE DE 3 FIRMAS EN LA PARTE INFERIOR */}
-            <div className="mt-2.5 border border-[#003366]/35 print-break-avoid">
+            <div className="mt-2 shrink-0 border border-[#003366]/35 print-break-avoid">
               <div className="grid grid-cols-3">
                 <PrintSignatureColumn
                   title="ALMACEN SEPCON"
@@ -534,7 +684,7 @@ export function ActaPrintPages({
             </div>
 
             {/* 8. PIE DE PÁGINA */}
-            <div className="mt-1.5 flex items-center justify-between text-[8.5px] text-[#002244]/80">
+            <div className="mt-1.5 shrink-0 flex items-center justify-between text-[8.5px] text-[#002244]/80">
               <span>
                 {isLastPage && pdfs.length > 0
                   ? `Respaldos PDF adjuntos (${pdfs.length}): ${pdfs.map((p) => p.name).join(', ')}`

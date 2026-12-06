@@ -22,7 +22,7 @@ import {
   waitForImagesInContainer,
   waitForNextPaint,
 } from '../lib/pdfExport';
-import { ActaPrintPages } from './ActaPrintPages';
+import { ActaPrintPages, buildPaginatedPages } from './ActaPrintPages';
 import {
   AttachedPdfPreviewSection,
   type RenderedPdfState,
@@ -31,6 +31,7 @@ import {
 interface ActaPdfPreviewModalProps {
   acta: ActaDevolucion;
   customLogoUrl?: string | null;
+  customPluspetrolLogoUrl?: string | null;
   onClose: () => void;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
   onActaHydrated?: (hydrated: ActaDevolucion) => void;
@@ -81,6 +82,7 @@ function hasMissingAttachmentUrls(target: ActaDevolucion): boolean {
 export function ActaPdfPreviewModal({
   acta,
   customLogoUrl,
+  customPluspetrolLogoUrl,
   onClose,
   onNotify,
   onActaHydrated,
@@ -347,7 +349,10 @@ export function ActaPdfPreviewModal({
     setImageTick((t) => t + 1);
   }, []);
 
-  const totalPrintPages = Math.max(1, Math.ceil((displayActa.items?.length || 0) / 10));
+  const totalPrintPages = useMemo(
+    () => buildPaginatedPages(displayActa.items || []).length,
+    [displayActa.items]
+  );
   const fotosCount = displayActa.fotos?.length || 0;
   const pdfsList = displayActa.pdfs || [];
   const pdfsCount = pdfsList.length;
@@ -604,6 +609,7 @@ export function ActaPdfPreviewModal({
             <ActaPrintPages
               acta={displayActa}
               customLogoUrl={customLogoUrl}
+              customPluspetrolLogoUrl={customPluspetrolLogoUrl}
               showOnScreen={false}
               hydratingAttachments={hydrating}
             />
@@ -797,6 +803,7 @@ export function ActaPdfPreviewModal({
               <ActaPrintPages
                 acta={displayActa}
                 customLogoUrl={customLogoUrl}
+                customPluspetrolLogoUrl={customPluspetrolLogoUrl}
                 showOnScreen
                 hydratingAttachments={hydrating}
                 onImageSettled={handleImageSettled}
@@ -828,6 +835,7 @@ export function ActaPdfPreviewModal({
           <ActaPrintPages
             acta={displayActa}
             customLogoUrl={customLogoUrl}
+            customPluspetrolLogoUrl={customPluspetrolLogoUrl}
             showOnScreen
             forPdfCapture
             hydratingAttachments={hydrating}
