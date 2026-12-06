@@ -1430,7 +1430,6 @@ export function ActaDocument({
                   readOnly={readOnly}
                   value={acta.firmas.almacen}
                   signerOptions={ALMACEN_SIGNER_OPTIONS}
-                  required={!isAdmin && !readOnly}
                   canSaveDefault={isAdmin && !readOnly}
                   hasDefaultSignature={hasDefaultSignature}
                   savingDefault={savingDefaultSignature}

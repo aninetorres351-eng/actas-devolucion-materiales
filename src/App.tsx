@@ -796,15 +796,6 @@ function MainApp() {
       return;
     }
 
-    // Firma obligatoria para usuarios no administradores
-    if (!isAdmin && !hasSignatureData(acta.firmas.almacen)) {
-      showToast(
-        'error',
-        'Firma obligatoria: debe dibujar o subir su propia firma en el bloque ALMACEN SEPCON antes de guardar el acta.'
-      );
-      return;
-    }
-
     setSaving(true);
     try {
       const nowDate = new Date();
