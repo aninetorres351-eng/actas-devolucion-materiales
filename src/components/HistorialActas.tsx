@@ -70,6 +70,162 @@ interface HistorialActasProps {
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
+interface FolderColorTheme {
+  shortBadge: string;
+  cardIdle: string;
+  cardActive: string;
+  iconBoxIdle: string;
+  iconBoxActive: string;
+  codeTagIdle: string;
+  codeTagActive: string;
+  statusIdleWithItems: string;
+  statusIdleEmpty: string;
+  statusActive: string;
+  titleIdle: string;
+  metaIdle: string;
+  metaActive: string;
+  countBoxIdle: string;
+  countBoxActive: string;
+  countNumIdle: string;
+  countUnitIdle: string;
+  countUnitActive: string;
+  rowTag: string;
+  rowDot: string;
+}
+
+const FOLDER_THEMES_BY_KEY: Record<CostCenterKey, FolderColorTheme> = {
+  '4500.04': {
+    shortBadge: 'CC 4500.04',
+    cardIdle:
+      'bg-indigo-50/85 hover:bg-indigo-100/75 text-indigo-950 border-indigo-200 border-l-4 border-l-indigo-600 shadow-[0_1px_2px_rgba(49,46,129,0.06)]',
+    cardActive:
+      'bg-indigo-700 text-white border-indigo-700 border-l-4 border-l-indigo-300 shadow-md ring-2 ring-indigo-500/30',
+    iconBoxIdle: 'bg-indigo-100 text-indigo-700 border border-indigo-200/80',
+    iconBoxActive: 'bg-white/15 text-indigo-100 border border-white/25',
+    codeTagIdle: 'bg-indigo-600 text-white',
+    codeTagActive: 'bg-white/20 text-white',
+    statusIdleWithItems: 'bg-indigo-100 text-indigo-800 border border-indigo-200',
+    statusIdleEmpty: 'bg-white/80 text-indigo-500 border border-indigo-200/70',
+    statusActive: 'bg-indigo-900/50 text-indigo-100 border border-indigo-300/40',
+    titleIdle: 'text-indigo-950',
+    metaIdle: 'text-indigo-900/75',
+    metaActive: 'text-indigo-100',
+    countBoxIdle: 'bg-white/85 border border-indigo-200/90',
+    countBoxActive: 'bg-indigo-900/45 border border-white/20',
+    countNumIdle: 'text-indigo-700',
+    countUnitIdle: 'text-indigo-600/80',
+    countUnitActive: 'text-indigo-100',
+    rowTag: 'bg-indigo-50 text-indigo-800 border border-indigo-200',
+    rowDot: 'bg-indigo-600',
+  },
+  '4500-FG': {
+    shortBadge: 'F&G · 4500',
+    cardIdle:
+      'bg-emerald-50/85 hover:bg-emerald-100/75 text-emerald-950 border-emerald-200 border-l-4 border-l-emerald-600 shadow-[0_1px_2px_rgba(6,78,59,0.06)]',
+    cardActive:
+      'bg-emerald-700 text-white border-emerald-700 border-l-4 border-l-emerald-300 shadow-md ring-2 ring-emerald-500/30',
+    iconBoxIdle: 'bg-emerald-100 text-emerald-700 border border-emerald-200/80',
+    iconBoxActive: 'bg-white/15 text-emerald-100 border border-white/25',
+    codeTagIdle: 'bg-emerald-600 text-white',
+    codeTagActive: 'bg-white/20 text-white',
+    statusIdleWithItems: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+    statusIdleEmpty: 'bg-white/80 text-emerald-600 border border-emerald-200/70',
+    statusActive: 'bg-emerald-900/50 text-emerald-100 border border-emerald-300/40',
+    titleIdle: 'text-emerald-950',
+    metaIdle: 'text-emerald-900/75',
+    metaActive: 'text-emerald-100',
+    countBoxIdle: 'bg-white/85 border border-emerald-200/90',
+    countBoxActive: 'bg-emerald-900/45 border border-white/20',
+    countNumIdle: 'text-emerald-700',
+    countUnitIdle: 'text-emerald-600/80',
+    countUnitActive: 'text-emerald-100',
+    rowTag: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+    rowDot: 'bg-emerald-600',
+  },
+  '4500-IEC': {
+    shortBadge: 'IEC61511 · 4500',
+    cardIdle:
+      'bg-amber-50/90 hover:bg-amber-100/80 text-amber-950 border-amber-200 border-l-4 border-l-amber-500 shadow-[0_1px_2px_rgba(120,53,15,0.06)]',
+    cardActive:
+      'bg-amber-600 text-white border-amber-600 border-l-4 border-l-amber-200 shadow-md ring-2 ring-amber-500/30',
+    iconBoxIdle: 'bg-amber-100 text-amber-700 border border-amber-200/80',
+    iconBoxActive: 'bg-white/15 text-amber-50 border border-white/25',
+    codeTagIdle: 'bg-amber-600 text-white',
+    codeTagActive: 'bg-white/20 text-white',
+    statusIdleWithItems: 'bg-amber-100 text-amber-900 border border-amber-300/70',
+    statusIdleEmpty: 'bg-white/85 text-amber-700 border border-amber-200/80',
+    statusActive: 'bg-amber-800/50 text-amber-50 border border-amber-200/40',
+    titleIdle: 'text-amber-950',
+    metaIdle: 'text-amber-900/75',
+    metaActive: 'text-amber-50',
+    countBoxIdle: 'bg-white/90 border border-amber-200/90',
+    countBoxActive: 'bg-amber-800/45 border border-white/25',
+    countNumIdle: 'text-amber-700',
+    countUnitIdle: 'text-amber-700/80',
+    countUnitActive: 'text-amber-50',
+    rowTag: 'bg-amber-50 text-amber-900 border border-amber-200',
+    rowDot: 'bg-amber-500',
+  },
+};
+
+const FALLBACK_FOLDER_THEMES: FolderColorTheme[] = [
+  {
+    shortBadge: 'CC',
+    cardIdle:
+      'bg-purple-50/85 hover:bg-purple-100/75 text-purple-950 border-purple-200 border-l-4 border-l-purple-600 shadow-[0_1px_2px_rgba(88,28,135,0.06)]',
+    cardActive:
+      'bg-purple-700 text-white border-purple-700 border-l-4 border-l-purple-300 shadow-md ring-2 ring-purple-500/30',
+    iconBoxIdle: 'bg-purple-100 text-purple-700 border border-purple-200/80',
+    iconBoxActive: 'bg-white/15 text-purple-100 border border-white/25',
+    codeTagIdle: 'bg-purple-600 text-white',
+    codeTagActive: 'bg-white/20 text-white',
+    statusIdleWithItems: 'bg-purple-100 text-purple-800 border border-purple-200',
+    statusIdleEmpty: 'bg-white/80 text-purple-500 border border-purple-200/70',
+    statusActive: 'bg-purple-900/50 text-purple-100 border border-purple-300/40',
+    titleIdle: 'text-purple-950',
+    metaIdle: 'text-purple-900/75',
+    metaActive: 'text-purple-100',
+    countBoxIdle: 'bg-white/85 border border-purple-200/90',
+    countBoxActive: 'bg-purple-900/45 border border-white/20',
+    countNumIdle: 'text-purple-700',
+    countUnitIdle: 'text-purple-600/80',
+    countUnitActive: 'text-purple-100',
+    rowTag: 'bg-purple-50 text-purple-800 border border-purple-200',
+    rowDot: 'bg-purple-600',
+  },
+  {
+    shortBadge: 'CC',
+    cardIdle:
+      'bg-cyan-50/85 hover:bg-cyan-100/75 text-cyan-950 border-cyan-200 border-l-4 border-l-cyan-600 shadow-[0_1px_2px_rgba(22,78,99,0.06)]',
+    cardActive:
+      'bg-cyan-700 text-white border-cyan-700 border-l-4 border-l-cyan-300 shadow-md ring-2 ring-cyan-500/30',
+    iconBoxIdle: 'bg-cyan-100 text-cyan-700 border border-cyan-200/80',
+    iconBoxActive: 'bg-white/15 text-cyan-100 border border-white/25',
+    codeTagIdle: 'bg-cyan-600 text-white',
+    codeTagActive: 'bg-white/20 text-white',
+    statusIdleWithItems: 'bg-cyan-100 text-cyan-800 border border-cyan-200',
+    statusIdleEmpty: 'bg-white/80 text-cyan-600 border border-cyan-200/70',
+    statusActive: 'bg-cyan-900/50 text-cyan-100 border border-cyan-300/40',
+    titleIdle: 'text-cyan-950',
+    metaIdle: 'text-cyan-900/75',
+    metaActive: 'text-cyan-100',
+    countBoxIdle: 'bg-white/85 border border-cyan-200/90',
+    countBoxActive: 'bg-cyan-900/45 border border-white/20',
+    countNumIdle: 'text-cyan-700',
+    countUnitIdle: 'text-cyan-600/80',
+    countUnitActive: 'text-cyan-100',
+    rowTag: 'bg-cyan-50 text-cyan-800 border border-cyan-200',
+    rowDot: 'bg-cyan-600',
+  },
+];
+
+function getFolderTheme(key: CostCenterKey, index = 0): FolderColorTheme {
+  return (
+    FOLDER_THEMES_BY_KEY[key] ||
+    FALLBACK_FOLDER_THEMES[index % FALLBACK_FOLDER_THEMES.length]
+  );
+}
+
 export function HistorialActas({
   onOpenActa,
   onEditActa,
@@ -353,74 +509,132 @@ export function HistorialActas({
       </div>
 
       {/* Carpetas independientes por Centro de Costo + Todas */}
-      <div className="bg-[#F4F7FA] border-b border-[#003366]/15 p-3 sm:p-4 flex flex-col gap-2.5">
+      <div className="bg-slate-50/90 border-b border-slate-200 p-3 sm:p-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-bold uppercase tracking-wide text-[#003366]">
-            Carpetas por Centro de Costo
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
+              Carpetas por Centro de Costo
+            </span>
+            <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-medium text-slate-500">
+              <span className="w-2 h-2 rounded-xs bg-indigo-600" />
+              <span className="w-2 h-2 rounded-xs bg-emerald-600" />
+              <span className="w-2 h-2 rounded-xs bg-amber-500" />
+            </span>
+          </div>
           <button
             type="button"
             onClick={() => setActiveFolder('ALL')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded border transition-colors cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold rounded-md border transition-all cursor-pointer ${
               activeFolder === 'ALL'
-                ? 'bg-[#003366] text-white border-[#003366]'
-                : 'bg-white text-[#003366] border-[#0066B3]/30 hover:bg-[#EBF3FA]'
+                ? 'bg-slate-800 text-white border-slate-800 shadow-xs ring-2 ring-slate-400/30'
+                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100 hover:border-slate-400'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
-            Todas las actas ({actas.length})
+            <span>Todas las actas</span>
+            <span
+              className={`ml-0.5 px-1.5 py-0.5 rounded text-[10px] font-extrabold tabular-nums ${
+                activeFolder === 'ALL'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-100 text-slate-800'
+              }`}
+            >
+              {actas.length}
+            </span>
           </button>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-          {folderStats.map((folder) => {
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+          {folderStats.map((folder, index) => {
             const isActive = folder.key === activeFolder;
+            const theme = getFolderTheme(folder.key, index);
+            const statusText = isActive
+              ? 'Abierta'
+              : folder.count > 0
+                ? 'Con actas'
+                : 'Vacía';
+
             return (
               <button
                 key={folder.key}
                 type="button"
                 onClick={() => setActiveFolder(folder.key)}
-                className={`text-left p-3 rounded-md border transition-all cursor-pointer flex items-start justify-between gap-3 ${
-                  isActive
-                    ? 'bg-[#003366] text-white border-[#003366] shadow-xs'
-                    : 'bg-white text-[#002244] border-[#0066B3]/25 hover:border-[#0066B3] hover:bg-[#EBF3FA]/50'
+                className={`group text-left p-3.5 rounded-lg border transition-all duration-150 cursor-pointer flex items-start justify-between gap-3 ${
+                  isActive ? theme.cardActive : theme.cardIdle
                 }`}
               >
-                <div className="flex items-start gap-2.5 min-w-0">
-                  {isActive ? (
-                    <FolderOpen className="w-5 h-5 text-sky-300 shrink-0 mt-0.5" />
-                  ) : (
-                    <Folder className="w-5 h-5 text-[#0066B3] shrink-0 mt-0.5" />
-                  )}
-                  <div className="min-w-0">
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <div
+                    className={`w-9 h-9 rounded-md flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                      isActive ? theme.iconBoxActive : theme.iconBoxIdle
+                    }`}
+                  >
+                    {isActive ? (
+                      <FolderOpen className="w-5 h-5" />
+                    ) : (
+                      <Folder className="w-5 h-5" />
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-extrabold tracking-wide uppercase font-mono tabular-nums ${
+                          isActive ? theme.codeTagActive : theme.codeTagIdle
+                        }`}
+                      >
+                        {theme.shortBadge}
+                      </span>
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-bold uppercase tracking-wide ${
+                          isActive
+                            ? theme.statusActive
+                            : folder.count > 0
+                              ? theme.statusIdleWithItems
+                              : theme.statusIdleEmpty
+                        }`}
+                      >
+                        {statusText}
+                      </span>
+                    </div>
+
                     <div
-                      className={`text-xs font-extrabold tracking-tight truncate ${
-                        isActive ? 'text-white' : 'text-[#003366]'
+                      className={`text-xs font-extrabold tracking-tight leading-snug line-clamp-2 ${
+                        isActive ? 'text-white' : theme.titleIdle
                       }`}
                       title={folder.label}
                     >
-                      {folder.label}
+                      {folder.proyecto}
                     </div>
+
                     <div
-                      className={`text-[11px] mt-1 font-mono tabular-nums ${
-                        isActive ? 'text-sky-200' : 'text-slate-500'
+                      className={`text-[10.5px] mt-1.5 font-mono tabular-nums ${
+                        isActive ? theme.metaActive : theme.metaIdle
                       }`}
                     >
-                      Correlativo siguiente: <strong>{folder.nextRegistro}</strong>
+                      Siguiente:{' '}
+                      <strong className={isActive ? 'text-white' : ''}>
+                        {folder.nextRegistro}
+                      </strong>
                     </div>
                   </div>
                 </div>
 
-                <div className="text-right shrink-0">
+                <div
+                  className={`text-center shrink-0 min-w-[54px] px-2.5 py-1.5 rounded-md transition-colors ${
+                    isActive ? theme.countBoxActive : theme.countBoxIdle
+                  }`}
+                >
                   <div
-                    className={`text-base font-extrabold tabular-nums leading-none ${
-                      isActive ? 'text-white' : 'text-[#003366]'
+                    className={`text-lg font-extrabold tabular-nums leading-none ${
+                      isActive ? 'text-white' : theme.countNumIdle
                     }`}
                   >
                     {folder.count}
                   </div>
                   <div
-                    className={`text-[10px] font-semibold uppercase mt-0.5 ${
-                      isActive ? 'text-sky-200' : 'text-slate-500'
+                    className={`text-[9.5px] font-bold uppercase tracking-wide mt-1 ${
+                      isActive ? theme.countUnitActive : theme.countUnitIdle
                     }`}
                   >
                     {folder.count === 1 ? 'acta' : 'actas'}
@@ -550,6 +764,9 @@ export function HistorialActas({
                 const emissionDateTime = formatActaEmissionDateTime(row);
                 const creator = resolveCreatorDisplay(row);
 
+                const rowCcKey = resolveCostCenterKey(row);
+                const rowTheme = getFolderTheme(rowCcKey);
+
                 return (
                   <tr
                     key={row.id || row.numero_registro}
@@ -568,9 +785,17 @@ export function HistorialActas({
                       <p className="font-bold text-[#003366] truncate" title={row.proyecto}>
                         {row.proyecto || 'SIN PROYECTO'}
                       </p>
-                      <p className="text-[11px] text-slate-600 truncate">
-                        {row.cliente} {row.area ? `· ${row.area}` : ''} {row.cc ? `· CC ${row.cc}` : ''}
-                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-bold font-mono tabular-nums ${rowTheme.rowTag}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${rowTheme.rowDot}`} />
+                          {rowTheme.shortBadge}
+                        </span>
+                        <span className="truncate">
+                          {row.cliente} {row.area ? `· ${row.area}` : ''}
+                        </span>
+                      </div>
                     </td>
                     <td className="py-3 px-3">
                       <p className="font-semibold text-[#002244]">{row.almacen_destino || '-'}</p>

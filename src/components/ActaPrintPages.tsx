@@ -98,38 +98,148 @@ export function buildPaginatedPages(items: ActaItem[]): PrintPageChunk[] {
 }
 
 /**
- * Distribuye secuencialmente las fotografías / sustentos a lo largo de todas
- * las páginas generadas del acta en lugar de agruparlas solo en la hoja final.
+ * Devuelve la lista completa de fotografías / sustentos en cada una de las
+ * páginas generadas del acta para que aparezcan todas juntas en cada hoja.
  */
 export function distributePhotosAcrossPages(
   fotos: ActaFoto[],
   totalPages: number
 ): DistributedPhotoItem[][] {
   const safePages = Math.max(1, totalPages);
-  const buckets: DistributedPhotoItem[][] = Array.from({ length: safePages }, () => []);
-  if (!fotos || fotos.length === 0) return buckets;
-
-  if (safePages === 1) {
-    buckets[0] = fotos.map((foto, idx) => ({ foto, globalIndex: idx + 1 }));
-    return buckets;
+  if (!fotos || fotos.length === 0) {
+    return Array.from({ length: safePages }, () => []);
   }
+  const allPhotos: DistributedPhotoItem[] = fotos.map((foto, idx) => ({
+    foto,
+    globalIndex: idx + 1,
+  }));
+  return Array.from({ length: safePages }, () => allPhotos);
+}
 
-  const base = Math.floor(fotos.length / safePages);
-  const remainder = fotos.length % safePages;
-  let cursor = 0;
+interface CompactPhotoGridConfig {
+  colsClass: string;
+  heightClass: string;
+  gapClass: string;
+  captionClass: string;
+  rowHeightClass: string;
+}
 
-  for (let p = 0; p < safePages; p++) {
-    const countForPage = base + (p < remainder ? 1 : 0);
-    for (let k = 0; k < countForPage && cursor < fotos.length; k++) {
-      buckets[p].push({
-        foto: fotos[cursor],
-        globalIndex: cursor + 1,
-      });
-      cursor += 1;
-    }
+function getCompactPhotoGridConfig(photoCount: number): CompactPhotoGridConfig {
+  if (photoCount <= 0) {
+    return {
+      colsClass: 'grid-cols-4',
+      heightClass: 'h-[104px]',
+      gapClass: 'gap-2',
+      captionClass: 'px-1.5 py-0.5 text-[7.5px]',
+      rowHeightClass: 'h-[26px]',
+    };
   }
-
-  return buckets;
+  if (photoCount === 1) {
+    return {
+      colsClass: 'grid-cols-2',
+      heightClass: 'h-[108px]',
+      gapClass: 'gap-2',
+      captionClass: 'px-1.5 py-0.5 text-[7.5px]',
+      rowHeightClass: 'h-[23px]',
+    };
+  }
+  if (photoCount === 2) {
+    return {
+      colsClass: 'grid-cols-2',
+      heightClass: 'h-[108px]',
+      gapClass: 'gap-2',
+      captionClass: 'px-1.5 py-0.5 text-[7.5px]',
+      rowHeightClass: 'h-[23px]',
+    };
+  }
+  if (photoCount === 3) {
+    return {
+      colsClass: 'grid-cols-3',
+      heightClass: 'h-[104px]',
+      gapClass: 'gap-2',
+      captionClass: 'px-1.5 py-0.5 text-[7.5px]',
+      rowHeightClass: 'h-[23px]',
+    };
+  }
+  if (photoCount === 4) {
+    return {
+      colsClass: 'grid-cols-4',
+      heightClass: 'h-[100px]',
+      gapClass: 'gap-1.5',
+      captionClass: 'px-1.5 py-0.5 text-[7px]',
+      rowHeightClass: 'h-[23px]',
+    };
+  }
+  if (photoCount === 5) {
+    return {
+      colsClass: 'grid-cols-5',
+      heightClass: 'h-[94px]',
+      gapClass: 'gap-1.5',
+      captionClass: 'px-1 py-0.5 text-[7px]',
+      rowHeightClass: 'h-[23px]',
+    };
+  }
+  if (photoCount === 6) {
+    return {
+      colsClass: 'grid-cols-6',
+      heightClass: 'h-[88px]',
+      gapClass: 'gap-1.5',
+      captionClass: 'px-1 py-0.5 text-[6.5px]',
+      rowHeightClass: 'h-[23px]',
+    };
+  }
+  if (photoCount === 7) {
+    return {
+      colsClass: 'grid-cols-7',
+      heightClass: 'h-[84px]',
+      gapClass: 'gap-1.5',
+      captionClass: 'px-1 py-0.5 text-[6.5px]',
+      rowHeightClass: 'h-[23px]',
+    };
+  }
+  if (photoCount === 8) {
+    return {
+      colsClass: 'grid-cols-8',
+      heightClass: 'h-[78px]',
+      gapClass: 'gap-1',
+      captionClass: 'px-1 py-0.5 text-[6px]',
+      rowHeightClass: 'h-[23px]',
+    };
+  }
+  if (photoCount <= 10) {
+    return {
+      colsClass: 'grid-cols-5',
+      heightClass: 'h-[56px]',
+      gapClass: 'gap-1.5',
+      captionClass: 'px-1 py-0.5 text-[6.5px]',
+      rowHeightClass: 'h-[20px]',
+    };
+  }
+  if (photoCount <= 12) {
+    return {
+      colsClass: 'grid-cols-6',
+      heightClass: 'h-[54px]',
+      gapClass: 'gap-1',
+      captionClass: 'px-1 py-0.5 text-[6px]',
+      rowHeightClass: 'h-[20px]',
+    };
+  }
+  if (photoCount <= 14) {
+    return {
+      colsClass: 'grid-cols-7',
+      heightClass: 'h-[50px]',
+      gapClass: 'gap-1',
+      captionClass: 'px-1 py-0.5 text-[6px]',
+      rowHeightClass: 'h-[20px]',
+    };
+  }
+  return {
+    colsClass: 'grid-cols-7',
+    heightClass: 'h-[40px]',
+    gapClass: 'gap-1',
+    captionClass: 'px-1 py-0.5 text-[5.5px]',
+    rowHeightClass: 'h-[19px]',
+  };
 }
 
 interface SafePrintImageProps {
@@ -285,6 +395,8 @@ export function ActaPrintPages({
   const fotos = acta.fotos || [];
   const pdfs = acta.pdfs || [];
   const photoBuckets = distributePhotosAcrossPages(fotos, pages.length);
+  const photoGrid = getCompactPhotoGridConfig(fotos.length);
+  const totalPhotosBadge = `FOTOS (${fotos.length} ${fotos.length === 1 ? 'ADJUNTA' : 'ADJUNTAS'})`;
 
   return (
     <div className={showOnScreen ? 'flex flex-col gap-6' : 'hidden print:block'}>
@@ -293,24 +405,6 @@ export function ActaPrintPages({
         const pageLabel = `${page.pageNumber}/${page.totalPages}`;
         const pagePhotos = photoBuckets[pageIdx] || [];
         const hasDiagonalClosure = isLastPage && page.emptySlots > 0;
-        const pagePhotoCols =
-          pagePhotos.length <= 2
-            ? 'grid-cols-2'
-            : pagePhotos.length === 3
-              ? 'grid-cols-3'
-              : 'grid-cols-4';
-        const pagePhotoHeight =
-          pagePhotos.length <= 4
-            ? 'h-[104px]'
-            : pagePhotos.length <= 8
-              ? 'h-[88px]'
-              : 'h-[74px]';
-        const photoRangeLabel =
-          pagePhotos.length === 1
-            ? `Foto ${pagePhotos[0].globalIndex} de ${fotos.length}`
-            : pagePhotos.length > 1
-              ? `Fotos ${pagePhotos[0].globalIndex}–${pagePhotos[pagePhotos.length - 1].globalIndex} de ${fotos.length}`
-              : '';
 
         return (
           <section
@@ -514,9 +608,7 @@ export function ActaPrintPages({
                   {page.rows.map(({ itemNumber, data }, idx) => (
                     <tr
                       key={itemNumber}
-                      className={`${
-                        pagePhotos.length > 4 ? 'h-[23px]' : 'h-[26px]'
-                      } border-t border-[#003366]/15 ${
+                      className={`${photoGrid.rowHeightClass} border-t border-[#003366]/15 ${
                         idx % 2 === 1 ? 'bg-[#F8FBFE]' : 'bg-white'
                       }`}
                     >
@@ -597,32 +689,26 @@ export function ActaPrintPages({
               </div>
             </div>
 
-            {/* 6. REGISTRO FOTOGRÁFICO / SUSTENTOS (DISTRIBUIDOS EN TODAS LAS PÁGINAS) */}
+            {/* 6. REGISTRO FOTOGRÁFICO / SUSTENTOS (TODAS LAS FOTOS EN CADA HOJA) */}
             {pagePhotos.length > 0 && (
-              <div className="mt-2 shrink-0 print-photo-block print-break-avoid">
-                <div className="flex items-center justify-between gap-2 text-[8.5px] font-extrabold text-[#003366] uppercase tracking-wide mb-1">
+              <div className="mt-1.5 shrink-0 print-photo-block print-break-avoid">
+                <div className="flex items-center justify-between gap-2 text-[8px] font-extrabold text-[#003366] uppercase tracking-wide mb-1">
                   <span className="inline-flex items-center gap-1.5">
                     <Camera className="w-3 h-3 text-[#0066B3] shrink-0" />
-                    <span>
-                      {page.totalPages > 1
-                        ? `REGISTRO FOTOGRÁFICO / SUSTENTOS — PÁG. ${pageLabel}`
-                        : `REGISTRO FOTOGRÁFICO / SUSTENTOS (${fotos.length})`}
-                    </span>
+                    <span>REGISTRO FOTOGRÁFICO / SUSTENTOS</span>
                   </span>
-                  {page.totalPages > 1 && photoRangeLabel && (
-                    <span className="text-[7.5px] font-semibold text-[#0066B3] tabular-nums">
-                      {photoRangeLabel}
-                    </span>
-                  )}
+                  <span className="text-[7.5px] font-extrabold text-[#0066B3] uppercase tracking-wide tabular-nums">
+                    {totalPhotosBadge}
+                  </span>
                 </div>
-                <div className={`grid ${pagePhotoCols} gap-2`}>
+                <div className={`grid ${photoGrid.colsClass} ${photoGrid.gapClass}`}>
                   {pagePhotos.map(({ foto, globalIndex }) => (
                     <figure
-                      key={foto.id}
+                      key={`${page.pageNumber}-${foto.id}`}
                       className="print-photo-card print-break-avoid border border-[#003366]/60 bg-[#F8FBFE] rounded-xs overflow-hidden flex flex-col"
                     >
                       <div
-                        className={`${pagePhotoHeight} w-full bg-white flex items-center justify-center overflow-hidden p-0.5`}
+                        className={`${photoGrid.heightClass} w-full bg-white flex items-center justify-center overflow-hidden p-0.5`}
                       >
                         {foto.url ? (
                           <SafePrintImage
@@ -634,21 +720,21 @@ export function ActaPrintPages({
                             onSettled={onImageSettled}
                           />
                         ) : hydratingAttachments ? (
-                          <div className="flex flex-col items-center justify-center gap-1 text-[#0066B3]">
-                            <Loader2 className="w-4 h-4 animate-spin" />
-                            <span className="text-[8px] font-semibold">Cargando foto...</span>
+                          <div className="flex flex-col items-center justify-center gap-0.5 text-[#0066B3]">
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span className="text-[6.5px] font-semibold">Cargando...</span>
                           </div>
                         ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center gap-1 bg-slate-100 text-slate-500 p-1.5 text-center">
-                            <ImageOff className="w-4 h-4 text-slate-400" />
-                            <span className="text-[8px] font-semibold leading-tight">
-                              Imagen no encontrada
+                          <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 bg-slate-100 text-slate-500 p-1 text-center">
+                            <ImageOff className="w-3.5 h-3.5 text-slate-400" />
+                            <span className="text-[6.5px] font-semibold leading-tight">
+                              Sin imagen
                             </span>
                           </div>
                         )}
                       </div>
                       <figcaption
-                        className="px-1.5 py-0.5 bg-[#EBF3FA]/75 border-t border-[#003366]/20 text-[7.5px] font-semibold text-[#002244] truncate"
+                        className={`${photoGrid.captionClass} bg-[#EBF3FA]/75 border-t border-[#003366]/20 font-semibold text-[#002244] truncate leading-tight`}
                         title={foto.name}
                       >
                         {globalIndex}. {foto.name || `Evidencia ${globalIndex}`}
