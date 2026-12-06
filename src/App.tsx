@@ -63,6 +63,7 @@ import { ActaDocument } from './components/ActaDocument';
 import { HistorialActas } from './components/HistorialActas';
 import { PapeleraActas } from './components/PapeleraActas';
 import { UsuariosRoles } from './components/UsuariosRoles';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { LtorresShieldLogo } from './components/CorporateLogos';
 
 type AppTab = 'editor' | 'historial' | 'papelera' | 'usuarios';
@@ -1225,7 +1226,14 @@ function MainApp() {
   }
 
   if (!firebaseUser || !userProfile) {
-    return <AuthScreen externalError={authError} />;
+    return (
+      <div className="relative">
+        <div className="fixed top-4 right-4 z-50 no-print">
+          <PWAInstallButton variant="auth" />
+        </div>
+        <AuthScreen externalError={authError} />
+      </div>
+    );
   }
 
   const roleBadgeLabel =
@@ -1267,6 +1275,7 @@ function MainApp() {
             <span className="md:hidden text-[11px] font-medium text-sky-200 truncate max-w-[130px]">
               {userProfile.nombre ? userProfile.nombre.split(' ')[0] : roleBadgeLabel} · {roleBadgeLabel}
             </span>
+            <PWAInstallButton variant="header" />
             <button
               type="button"
               onClick={handleSignOut}
@@ -1469,6 +1478,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <MainApp />
+      <OfflineIndicator />
     </ErrorBoundary>
   );
 }
