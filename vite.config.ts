@@ -23,6 +23,11 @@ export default defineConfig(() => {
           'icon-maskable-512x512.png',
         ],
         workbox: {
+          cacheId: 'actas-adb-pwa-v2',
+          cleanupOutdatedCaches: true,
+          skipWaiting: true,
+          clientsClaim: true,
+          ignoreURLParametersMatching: [/^v$/],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallbackDenylist: [/^\/__\/auth/, /^\/api\//],

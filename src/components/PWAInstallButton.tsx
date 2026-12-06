@@ -60,7 +60,7 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <img
-                    src="/icon-192x192.png"
+                    src="/icon-192x192.png?v=2"
                     alt="Actas ADB"
                     className="w-12 h-12 rounded-lg shadow-xs border border-slate-200 shrink-0"
                   />

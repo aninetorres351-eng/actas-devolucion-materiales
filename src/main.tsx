@@ -6,6 +6,11 @@ import './index.css';
 if ('serviceWorker' in navigator) {
   registerSW({
     immediate: true,
+    onRegisteredSW(_swUrl, registration) {
+      if (registration) {
+        void registration.update();
+      }
+    },
     onRegisterError() {
       // Silently ignore SW registration errors inside restricted preview sandboxes
     },
