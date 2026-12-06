@@ -2,33 +2,124 @@ import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import { PDFDocument } from 'pdf-lib';
 import type { ActaPdf } from '../types/acta';
+import { dataUrlToBytes } from './attachmentHelpers';
 
-async function waitForImages(container: HTMLElement): Promise<void> {
-  const imgs = Array.from(container.querySelectorAll('img'));
+export interface ImageLoadStats {
+  total: number;
+  loaded: number;
+  failed: number;
+}
+
+/**
+ * Espera `frames` ciclos de requestAnimationFrame para asegurar que React
+ * haya montado y pintado las etiquetas `<img>` en el DOM.
+ */
+export function waitForNextPaint(frames = 2): Promise<void> {
+  return new Promise((resolve) => {
+    let remaining = Math.max(1, frames);
+    const step = () => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        resolve();
+      } else {
+        requestAnimationFrame(step);
+      }
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+/**
+ * Espera a que todas las etiquetas `<img>` dentro de `container` hayan terminado
+ * de cargarse y decodificarse (o reportado error / timeout).
+ */
+export async function waitForImagesInContainer(
+  container: HTMLElement,
+  timeoutMs = 10000
+): Promise<ImageLoadStats> {
+  const imgs = Array.from(container.querySelectorAll('img')).filter((img) => {
+    const attrSrc = img.getAttribute('src');
+    return Boolean(attrSrc && attrSrc.trim().length > 0);
+  });
+
+  if (imgs.length === 0) {
+    return { total: 0, loaded: 0, failed: 0 };
+  }
+
+  let loaded = 0;
+  let failed = 0;
+
   await Promise.all(
     imgs.map((img) => {
-      if (img.complete && img.naturalWidth > 0) {
-        return typeof img.decode === 'function' ? img.decode().catch(() => {}) : Promise.resolve();
+      const tryDecode = async () => {
+        if (typeof img.decode === 'function') {
+          try {
+            await img.decode();
+          } catch {
+            // Algunos navegadores lanzan decode() en SVG/data URLs aunque naturalWidth > 0
+          }
+        }
+      };
+
+      if (img.complete) {
+        if (img.naturalWidth > 0) {
+          return tryDecode().then(() => {
+            loaded += 1;
+          });
+        }
+        failed += 1;
+        return Promise.resolve();
       }
+
       return new Promise<void>((resolve) => {
-        const done = () => resolve();
-        img.addEventListener('load', done, { once: true });
-        img.addEventListener('error', done, { once: true });
-        setTimeout(done, 4000);
+        let settled = false;
+        const timer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          if (img.complete && img.naturalWidth > 0) {
+            loaded += 1;
+          } else {
+            failed += 1;
+          }
+          resolve();
+        }, timeoutMs);
+
+        const onLoad = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          void tryDecode().finally(() => {
+            if (img.naturalWidth > 0) {
+              loaded += 1;
+            } else {
+              failed += 1;
+            }
+            resolve();
+          });
+        };
+
+        const onError = () => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          failed += 1;
+          resolve();
+        };
+
+        const cleanup = () => {
+          window.clearTimeout(timer);
+          img.removeEventListener('load', onLoad);
+          img.removeEventListener('error', onError);
+        };
+
+        img.addEventListener('load', onLoad, { once: true });
+        img.addEventListener('error', onError, { once: true });
       });
     })
   );
-}
 
-function dataUrlToUint8Array(dataUrl: string): Uint8Array {
-  const commaIdx = dataUrl.indexOf(',');
-  const base64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+  return { total: imgs.length, loaded, failed };
 }
 
 function downloadPdfBytes(bytes: Uint8Array, fileName: string): void {
@@ -50,6 +141,7 @@ export interface ExportActaPdfResult {
   mergedPdfs: number;
   mergedPages: number;
   skippedPdfs: string[];
+  imageStats: ImageLoadStats;
 }
 
 /**
@@ -62,7 +154,9 @@ export async function exportActaPagesToPdf(
   numeroRegistro?: string,
   attachedPdfs: ActaPdf[] = []
 ): Promise<ExportActaPdfResult> {
-  await waitForImages(container);
+  await waitForNextPaint(2);
+  const imageStats = await waitForImagesInContainer(container, 10000);
+  await waitForNextPaint(1);
 
   const pageEls = Array.from(container.querySelectorAll<HTMLElement>('.print-page'));
   if (pageEls.length === 0) {
@@ -88,7 +182,8 @@ export async function exportActaPagesToPdf(
     const canvas = await html2canvas(pageEl, {
       scale: 2,
       useCORS: true,
-      allowTaint: true,
+      allowTaint: false,
+      imageTimeout: 10000,
       backgroundColor: '#ffffff',
       width: pageEl.scrollWidth || 1120,
       windowWidth: pageEl.scrollWidth || 1120,
@@ -125,7 +220,7 @@ export async function exportActaPagesToPdf(
     try {
       let pdfBytes: Uint8Array;
       if (pdfItem.url.startsWith('data:')) {
-        pdfBytes = dataUrlToUint8Array(pdfItem.url);
+        pdfBytes = dataUrlToBytes(pdfItem.url);
       } else {
         const res = await fetch(pdfItem.url);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -158,5 +253,6 @@ export async function exportActaPagesToPdf(
     mergedPdfs,
     mergedPages,
     skippedPdfs,
+    imageStats,
   };
 }

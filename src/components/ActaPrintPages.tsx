@@ -1,10 +1,15 @@
+import { useEffect, useState } from 'react';
+import { Camera, ImageOff, Loader2 } from 'lucide-react';
 import type { ActaDevolucion, ActaItem, SignatureData } from '../types/acta';
 import { PluspetrolLogo, SepconLogo } from './CorporateLogos';
 
 interface ActaPrintPagesProps {
   acta: ActaDevolucion;
+  customLogoUrl?: string | null;
   showOnScreen?: boolean;
   forPdfCapture?: boolean;
+  hydratingAttachments?: boolean;
+  onImageSettled?: () => void;
 }
 
 const ITEMS_PER_PAGE = 10;
@@ -42,7 +47,96 @@ export function buildPaginatedPages(items: ActaItem[]): PrintPageChunk[] {
   return pages;
 }
 
-function PrintSignatureColumn({ title, sig }: { title: string; sig: SignatureData }) {
+interface SafePrintImageProps {
+  src: string;
+  alt: string;
+  className: string;
+  forPdfCapture?: boolean;
+  fallbackLabel?: string;
+  compactFallback?: boolean;
+  onSettled?: () => void;
+}
+
+function SafePrintImage({
+  src,
+  alt,
+  className,
+  forPdfCapture = false,
+  fallbackLabel,
+  compactFallback = false,
+  onSettled,
+}: SafePrintImageProps) {
+  const cleanSrc = (src || '').trim();
+  const isRemoteHttp = /^https?:\/\//i.test(cleanSrc);
+  const [useCors, setUseCors] = useState(true);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setUseCors(true);
+    setFailed(false);
+  }, [cleanSrc]);
+
+  if (!cleanSrc || failed) {
+    if (compactFallback) {
+      return (
+        <span
+          className="inline-flex items-center gap-1 text-[8px] text-slate-400 italic"
+          title={alt}
+        >
+          <ImageOff className="w-3 h-3 shrink-0" />
+          {fallbackLabel || 'Sin imagen'}
+        </span>
+      );
+    }
+    return (
+      <div className="w-full h-full flex flex-col items-center justify-center gap-1 bg-slate-100 text-slate-500 p-1.5 text-center">
+        <ImageOff className="w-4 h-4 text-slate-400 shrink-0" />
+        <span className="text-[8px] font-semibold leading-tight">
+          {fallbackLabel || 'No se pudo cargar'}
+        </span>
+        {alt && (
+          <span className="text-[7px] text-slate-400 max-w-full truncate" title={alt}>
+            {alt}
+          </span>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={cleanSrc}
+      alt={alt}
+      crossOrigin={useCors ? 'anonymous' : undefined}
+      referrerPolicy="no-referrer"
+      className={className}
+      onLoad={() => {
+        onSettled?.();
+      }}
+      onError={() => {
+        // Si una URL externa no envía cabeceras CORS en pantalla, reintentar sin crossOrigin
+        if (isRemoteHttp && useCors && !forPdfCapture) {
+          setUseCors(false);
+          return;
+        }
+        setFailed(true);
+        onSettled?.();
+      }}
+    />
+  );
+}
+
+function PrintSignatureColumn({
+  title,
+  sig,
+  forPdfCapture,
+  onImageSettled,
+}: {
+  title: string;
+  sig: SignatureData;
+  forPdfCapture?: boolean;
+  onImageSettled?: () => void;
+}) {
   return (
     <div className="flex flex-col border-r border-[#003366]/35 last:border-r-0">
       <div className="bg-[#003366] text-white text-center font-bold text-[10px] tracking-wide py-1 px-2 uppercase">
@@ -51,17 +145,23 @@ function PrintSignatureColumn({ title, sig }: { title: string; sig: SignatureDat
       <div className="p-2 flex flex-col gap-1 text-[9.5px] text-[#002244] bg-white flex-1">
         <div className="flex items-center gap-2">
           <span className="font-bold uppercase w-13 shrink-0">FECHA :</span>
-          <span className="flex-1 font-mono tabular-nums">{sig.fecha || ''}</span>
+          <span className="flex-1 font-mono tabular-nums text-[8.5px] whitespace-nowrap truncate">
+            {sig.fecha || ''}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="font-bold uppercase w-13 shrink-0">FIRMA:</span>
           <div className="flex-1 h-11 flex items-center justify-center overflow-hidden">
             {sig.firmaTipo === 'draw' && sig.firmaImagen ? (
-              <img
+              <SafePrintImage
                 src={sig.firmaImagen}
                 alt={`Firma ${title}`}
                 className="max-h-10 max-w-full object-contain"
+                forPdfCapture={forPdfCapture}
+                compactFallback
+                fallbackLabel="Firma no disponible"
+                onSettled={onImageSettled}
               />
             ) : sig.firmaTipo === 'text' && sig.firmaTexto.trim() ? (
               <span className="font-serif italic text-sm font-semibold text-[#003366]">
@@ -89,10 +189,23 @@ function PrintSignatureColumn({ title, sig }: { title: string; sig: SignatureDat
 
 export function ActaPrintPages({
   acta,
+  customLogoUrl,
   showOnScreen = false,
   forPdfCapture = false,
+  hydratingAttachments = false,
+  onImageSettled,
 }: ActaPrintPagesProps) {
-  const pages = buildPaginatedPages(acta.items);
+  const pages = buildPaginatedPages(acta.items || []);
+  const fotos = acta.fotos || [];
+  const pdfs = acta.pdfs || [];
+  const photoGridCols =
+    fotos.length <= 2
+      ? 'grid-cols-2'
+      : fotos.length === 3
+        ? 'grid-cols-3'
+        : 'grid-cols-4';
+  const photoBoxHeight =
+    fotos.length <= 4 ? 'h-[112px]' : fotos.length <= 8 ? 'h-[98px]' : 'h-[82px]';
 
   return (
     <div className={showOnScreen ? 'flex flex-col gap-6' : 'hidden print:block'}>
@@ -114,7 +227,19 @@ export function ActaPrintPages({
             {/* 1. ENCABEZADO SUPERIOR */}
             <div className="grid grid-cols-12 items-start gap-2 pb-1.5">
               <div className="col-span-3 flex items-center gap-2.5 pt-0.5">
-                <SepconLogo className="h-8 w-auto shrink-0" />
+                {customLogoUrl ? (
+                  <SafePrintImage
+                    src={customLogoUrl}
+                    alt="Logo principal"
+                    className="h-8 max-w-[132px] w-auto object-contain shrink-0"
+                    forPdfCapture={forPdfCapture}
+                    compactFallback
+                    fallbackLabel="Logo"
+                    onSettled={onImageSettled}
+                  />
+                ) : (
+                  <SepconLogo className="h-8 w-auto shrink-0" />
+                )}
                 <PluspetrolLogo className="h-8 w-auto shrink-0" />
               </div>
 
@@ -333,43 +458,86 @@ export function ActaPrintPages({
               </div>
             </div>
 
-            {/* 6. FOTOGRAFÍAS (EN LA ÚLTIMA HOJA) */}
-            {isLastPage && acta.fotos.length > 0 && (
-              <div className="mt-2 grid grid-cols-4 gap-2.5">
-                {acta.fotos.map((foto) => (
-                  <div
-                    key={foto.id}
-                    className="border-2 border-[#003366]/70 bg-white p-0.5 h-[96px] flex items-center justify-center overflow-hidden"
-                  >
-                    {foto.url ? (
-                      <img
-                        src={foto.url}
-                        alt={foto.name}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-[9px] text-slate-400">Cargando...</span>
-                    )}
-                  </div>
-                ))}
+            {/* 6. REGISTRO FOTOGRÁFICO (EN LA ÚLTIMA HOJA, JUSTO ENCIMA DE FIRMAS) */}
+            {isLastPage && fotos.length > 0 && (
+              <div className="mt-2.5 print-break-avoid">
+                <div className="flex items-center gap-1.5 text-[8.5px] font-extrabold text-[#003366] uppercase tracking-wide mb-1">
+                  <Camera className="w-3 h-3 text-[#0066B3] shrink-0" />
+                  <span>REGISTRO FOTOGRÁFICO ({fotos.length})</span>
+                </div>
+                <div className={`grid ${photoGridCols} gap-2.5`}>
+                  {fotos.map((foto, fotoIdx) => (
+                    <figure
+                      key={foto.id}
+                      className="border border-[#003366]/60 bg-[#F8FBFE] rounded-xs overflow-hidden flex flex-col"
+                    >
+                      <div
+                        className={`${photoBoxHeight} w-full bg-white flex items-center justify-center overflow-hidden p-0.5`}
+                      >
+                        {foto.url ? (
+                          <SafePrintImage
+                            src={foto.url}
+                            alt={foto.name || `Foto ${fotoIdx + 1}`}
+                            className="w-full h-full object-contain"
+                            forPdfCapture={forPdfCapture}
+                            fallbackLabel="Foto no disponible"
+                            onSettled={onImageSettled}
+                          />
+                        ) : hydratingAttachments ? (
+                          <div className="flex flex-col items-center justify-center gap-1 text-[#0066B3]">
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span className="text-[8px] font-semibold">Cargando foto...</span>
+                          </div>
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center gap-1 bg-slate-100 text-slate-500 p-1.5 text-center">
+                            <ImageOff className="w-4 h-4 text-slate-400" />
+                            <span className="text-[8px] font-semibold leading-tight">
+                              Imagen no encontrada
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <figcaption
+                        className="px-1.5 py-0.5 bg-[#EBF3FA]/75 border-t border-[#003366]/20 text-[7.5px] font-semibold text-[#002244] truncate"
+                        title={foto.name}
+                      >
+                        {fotoIdx + 1}. {foto.name || `Evidencia ${fotoIdx + 1}`}
+                      </figcaption>
+                    </figure>
+                  ))}
+                </div>
               </div>
             )}
 
             {/* 7. BLOQUE DE 3 FIRMAS EN LA PARTE INFERIOR */}
-            <div className="mt-2.5 border border-[#003366]/35">
+            <div className="mt-2.5 border border-[#003366]/35 print-break-avoid">
               <div className="grid grid-cols-3">
-                <PrintSignatureColumn title="ALMACEN SEPCON" sig={acta.firmas.almacen} />
-                <PrintSignatureColumn title="QA/QC" sig={acta.firmas.qaqc} />
-                <PrintSignatureColumn title="LOGISTICA PPC" sig={acta.firmas.logistica} />
+                <PrintSignatureColumn
+                  title="ALMACEN SEPCON"
+                  sig={acta.firmas.almacen}
+                  forPdfCapture={forPdfCapture}
+                  onImageSettled={onImageSettled}
+                />
+                <PrintSignatureColumn
+                  title="QA/QC"
+                  sig={acta.firmas.qaqc}
+                  forPdfCapture={forPdfCapture}
+                  onImageSettled={onImageSettled}
+                />
+                <PrintSignatureColumn
+                  title="LOGISTICA PPC"
+                  sig={acta.firmas.logistica}
+                  forPdfCapture={forPdfCapture}
+                  onImageSettled={onImageSettled}
+                />
               </div>
             </div>
 
             {/* 8. PIE DE PÁGINA */}
             <div className="mt-1.5 flex items-center justify-between text-[8.5px] text-[#002244]/80">
               <span>
-                {isLastPage && acta.pdfs.length > 0
-                  ? `Respaldos PDF adjuntos (${acta.pdfs.length}): ${acta.pdfs.map((p) => p.name).join(', ')}`
+                {isLastPage && pdfs.length > 0
+                  ? `Respaldos PDF adjuntos (${pdfs.length}): ${pdfs.map((p) => p.name).join(', ')}`
                   : ''}
               </span>
               <span className="ml-auto font-bold tabular-nums">{pageLabel}</span>

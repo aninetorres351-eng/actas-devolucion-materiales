@@ -21,6 +21,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  PenTool,
   RefreshCw,
   ShieldCheck,
   Trash2,
@@ -43,20 +44,41 @@ import {
   fetchActaAdjuntos,
   stripBase64FromMetadata,
 } from '../lib/attachmentHelpers';
-import type { ActaAdjuntoDoc, ActaDevolucion, UserProfile, UserRole } from '../types/acta';
+import {
+  type ActaAdjuntoDoc,
+  type ActaDevolucion,
+  ADMIN_DEFAULT_CARGO,
+  ADMIN_DEFAULT_NAME,
+  type DefaultSignature,
+  hasSignatureData,
+  type UserProfile,
+  type UserRole,
+} from '../types/acta';
+import { SignaturePadModal } from './SignaturePad';
 
 interface UsuariosRolesProps {
   currentUserId?: string;
+  currentUserProfile?: UserProfile | null;
+  savingDefaultSignature?: boolean;
+  onSaveDefaultSignature?: (sig: DefaultSignature | null) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
-export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
+export function UsuariosRoles({
+  currentUserId,
+  currentUserProfile,
+  savingDefaultSignature = false,
+  onSaveDefaultSignature,
+  onNotify,
+}: UsuariosRolesProps) {
   const [users, setUsers] = useState<UserProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showDefaultSigModal, setShowDefaultSigModal] = useState(false);
 
   // Formulario de creación/autorización de usuario
   const [nombre, setNombre] = useState('');
+  const [cargo, setCargo] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -184,18 +206,36 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
         }
       }
 
+      const cleanCargo = cargo.trim();
       const profileDoc: UserProfile = {
         id: userId,
         nombre: cleanName,
         email: cleanEmail,
+        ...(cleanCargo ? { cargo: cleanCargo } : {}),
         rol,
         created_at: new Date().toISOString(),
       };
 
       try {
         await setDoc(doc(db, PERFILES_COLLECTION, userId), profileDoc);
-      } catch (writeErr) {
-        handleFirestoreError(writeErr, OperationType.CREATE, `${PERFILES_COLLECTION}/${userId}`);
+      } catch (writeErr: unknown) {
+        const errText = writeErr instanceof Error ? writeErr.message.toLowerCase() : '';
+        if (cleanCargo && (errText.includes('permission') || errText.includes('insufficient'))) {
+          const legacyDoc: UserProfile = {
+            id: userId,
+            nombre: cleanName,
+            email: cleanEmail,
+            rol,
+            created_at: profileDoc.created_at,
+          };
+          try {
+            await setDoc(doc(db, PERFILES_COLLECTION, userId), legacyDoc);
+          } catch (retryErr) {
+            handleFirestoreError(retryErr, OperationType.CREATE, `${PERFILES_COLLECTION}/${userId}`);
+          }
+        } else {
+          handleFirestoreError(writeErr, OperationType.CREATE, `${PERFILES_COLLECTION}/${userId}`);
+        }
       }
 
       onNotify(
@@ -210,6 +250,7 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
       );
 
       setNombre('');
+      setCargo('');
       setEmail('');
       setPassword('');
       setRol('editor');
@@ -256,7 +297,7 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
   };
 
   const formatRoleLabel = (r: UserRole) => {
-    if (r === 'admin') return 'Administradora';
+    if (r === 'admin') return 'Administrador';
     if (r === 'editor') return 'Editor';
     return 'Solo Lectura';
   };
@@ -568,8 +609,95 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
     }
   };
 
+  const adminDefaultSig = currentUserProfile?.firma_predeterminada || null;
+  const hasAdminDefaultSig = hasSignatureData(adminDefaultSig);
+
   return (
     <div className="flex flex-col gap-5">
+      {/* Tarjeta de Perfil y Firma Predeterminada del Administrador */}
+      {onSaveDefaultSignature && (
+        <div className="bg-white border border-[#003366]/15 rounded-lg shadow-xs overflow-hidden">
+          <div className="bg-[#003366] text-white px-5 py-3.5 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <PenTool className="w-4 h-4 text-[#EBF3FA]" />
+              <div>
+                <h2 className="text-sm font-bold uppercase tracking-wide">
+                  Mi Perfil y Firma Predeterminada (Administrador)
+                </h2>
+                <p className="text-xs text-[#EBF3FA]/80">
+                  Tu firma guardada se cargará automáticamente en el bloque ALMACEN SEPCON cada vez que generes una nueva acta.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-col gap-1">
+              <p className="text-sm font-extrabold text-[#003366]">
+                {currentUserProfile?.nombre || ADMIN_DEFAULT_NAME}
+              </p>
+              <p className="text-xs font-semibold text-[#0066B3]">
+                {currentUserProfile?.cargo || ADMIN_DEFAULT_CARGO}
+              </p>
+              {currentUserProfile?.email && (
+                <p className="text-[11px] font-mono text-slate-500">{currentUserProfile.email}</p>
+              )}
+              <p className="text-[11px] text-slate-600 mt-1 max-w-md">
+                Los demás usuarios siempre verán el recuadro de firma vacío y deberán dibujar o subir su propia firma antes de guardar un acta.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="w-full sm:w-56 h-20 border-2 border-dashed border-[#0066B3]/35 bg-[#F8FBFE] rounded-md flex items-center justify-center px-3 overflow-hidden">
+                {adminDefaultSig?.firmaTipo === 'draw' && adminDefaultSig.firmaImagen ? (
+                  <img
+                    src={adminDefaultSig.firmaImagen}
+                    alt="Firma predeterminada"
+                    className="max-h-16 max-w-full object-contain"
+                  />
+                ) : adminDefaultSig?.firmaTipo === 'text' && adminDefaultSig.firmaTexto?.trim() ? (
+                  <span className="font-serif italic text-xl font-semibold text-[#003366] truncate">
+                    {adminDefaultSig.firmaTexto}
+                  </span>
+                ) : (
+                  <span className="text-[11px] text-slate-400 text-center">
+                    Sin firma predeterminada guardada
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-col gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={savingDefaultSignature}
+                  onClick={() => setShowDefaultSigModal(true)}
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-[#0066B3] hover:bg-[#005599] disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  {savingDefaultSignature ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <PenTool className="w-3.5 h-3.5" />
+                  )}
+                  {hasAdminDefaultSig ? 'Cambiar Firma' : 'Registrar Mi Firma'}
+                </button>
+
+                {hasAdminDefaultSig && (
+                  <button
+                    type="button"
+                    disabled={savingDefaultSignature}
+                    onClick={() => void onSaveDefaultSignature(null)}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-red-700 bg-white hover:bg-red-50 border border-red-200 disabled:opacity-50 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    Quitar Firma
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Tarjeta de creación/autorización de usuarios */}
       <div className="bg-white border border-[#003366]/15 rounded-lg shadow-xs overflow-hidden">
         <div className="bg-[#003366] text-white px-5 py-3.5 flex items-center justify-between gap-3">
@@ -590,7 +718,7 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
           onSubmit={handleCreateUser}
           className="p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-end"
         >
-          <div className="md:col-span-3 flex flex-col gap-1.5">
+          <div className="md:col-span-2 flex flex-col gap-1.5">
             <label htmlFor="new-user-name" className="text-xs font-bold text-[#003366]">
               Nombre Completo
             </label>
@@ -600,14 +728,28 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
               required
               value={nombre}
               onChange={(e) => setNombre(e.target.value)}
-              placeholder="Ej. Carlos Gutiérrez"
+              placeholder="Ej. Carlos Gutierrez"
               className="px-3 py-2 text-xs border border-[#0066B3]/35 rounded-md focus:outline-none focus:border-[#003366]"
             />
           </div>
 
-          <div className="md:col-span-3 flex flex-col gap-1.5">
+          <div className="md:col-span-2 flex flex-col gap-1.5">
+            <label htmlFor="new-user-cargo" className="text-xs font-bold text-[#003366]">
+              Cargo (Opcional)
+            </label>
+            <input
+              id="new-user-cargo"
+              type="text"
+              value={cargo}
+              onChange={(e) => setCargo(e.target.value)}
+              placeholder="Ej. Jefe de Almacén"
+              className="px-3 py-2 text-xs border border-[#0066B3]/35 rounded-md focus:outline-none focus:border-[#003366]"
+            />
+          </div>
+
+          <div className="md:col-span-2 flex flex-col gap-1.5">
             <label htmlFor="new-user-email" className="text-xs font-bold text-[#003366]">
-              Correo Electrónico (Google / Empresa)
+              Correo Electrónico
             </label>
             <input
               id="new-user-email"
@@ -734,12 +876,23 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
 
                   return (
                     <tr key={user.id} className="hover:bg-[#EBF3FA]/40 transition-colors">
-                      <td className="py-3 px-5 font-bold text-[#002244]">
-                        {user.nombre || 'Sin nombre'}
-                        {isSelf && (
-                          <span className="ml-2 text-[10px] font-semibold text-[#0066B3]">
-                            (Tú)
-                          </span>
+                      <td className="py-3 px-5">
+                        <div className="font-bold text-[#002244]">
+                          {isAdmin && isSelf
+                            ? currentUserProfile?.nombre || user.nombre || ADMIN_DEFAULT_NAME
+                            : user.nombre || 'Sin nombre'}
+                          {isSelf && (
+                            <span className="ml-2 text-[10px] font-semibold text-[#0066B3]">
+                              (Tú)
+                            </span>
+                          )}
+                        </div>
+                        {(user.cargo || (isAdmin && isSelf ? currentUserProfile?.cargo || ADMIN_DEFAULT_CARGO : '')) && (
+                          <div className="text-[11px] text-slate-500 font-medium">
+                            {isAdmin && isSelf
+                              ? currentUserProfile?.cargo || ADMIN_DEFAULT_CARGO
+                              : user.cargo}
+                          </div>
                         )}
                       </td>
                       <td className="py-3 px-4 font-mono text-[11px] text-slate-700">
@@ -934,6 +1087,33 @@ export function UsuariosRoles({ currentUserId, onNotify }: UsuariosRolesProps) {
           )}
         </div>
       </div>
+      {showDefaultSigModal && onSaveDefaultSignature && (
+        <SignaturePadModal
+          title="Mi Firma Predeterminada"
+          initialValue={{
+            fecha: '',
+            firmaTipo: adminDefaultSig?.firmaTipo || 'draw',
+            firmaImagen: adminDefaultSig?.firmaImagen || '',
+            firmaTexto: adminDefaultSig?.firmaTexto || '',
+            nombre: currentUserProfile?.nombre || ADMIN_DEFAULT_NAME,
+            cargo: currentUserProfile?.cargo || ADMIN_DEFAULT_CARGO,
+          }}
+          confirmLabel="Guardar en Mi Perfil"
+          onClose={() => setShowDefaultSigModal(false)}
+          onSave={async (updated) => {
+            if (!hasSignatureData(updated)) {
+              onNotify('error', 'Dibuja, sube o escribe una firma antes de guardarla.');
+              return;
+            }
+            setShowDefaultSigModal(false);
+            await onSaveDefaultSignature({
+              firmaTipo: updated.firmaTipo,
+              firmaImagen: updated.firmaTipo === 'draw' ? updated.firmaImagen : '',
+              firmaTexto: updated.firmaTipo === 'text' ? updated.firmaTexto.trim() : '',
+            });
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { getRedirectResult, onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -31,25 +31,34 @@ import {
 import {
   ACTAS_COLLECTION,
   auth,
+  CONFIG_DOC_ID,
   db,
+  GOOGLE_REDIRECT_PENDING_KEY,
   handleFirestoreError,
   OperationType,
   PERFILES_COLLECTION,
+  SISTEMA_COLLECTION,
 } from './lib/firebase';
 import {
   type ActaDevolucion,
+  ADMIN_DEFAULT_CARGO,
+  ADMIN_DEFAULT_NAME,
   computeNextRegistroNumber,
   type CostCenterKey,
   createDefaultActa,
+  type DefaultSignature,
+  formatDateTimeAmPm,
+  hasSignatureData,
   resolveCostCenterKey,
   type UserProfile,
   type UserRole,
 } from './types/acta';
 import {
+  compressLogoToDataUrl,
   hydrateActaAttachments,
   stripBase64FromMetadata,
 } from './lib/attachmentHelpers';
-import { AuthScreen } from './components/AuthScreen';
+import { AuthScreen, mapFirebaseAuthError } from './components/AuthScreen';
 import { ActaDocument } from './components/ActaDocument';
 import { HistorialActas } from './components/HistorialActas';
 import { PapeleraActas } from './components/PapeleraActas';
@@ -124,11 +133,81 @@ function stripUndefined<T>(value: T): T {
 function hasPersistedFirebaseSession(): boolean {
   try {
     if (auth.currentUser) return true;
-    if (typeof window === 'undefined' || !window.localStorage) return false;
+    if (typeof window === 'undefined') return false;
+    if (window.sessionStorage?.getItem(GOOGLE_REDIRECT_PENDING_KEY) === '1') {
+      return true;
+    }
+    if (!window.localStorage) return false;
     return Object.keys(window.localStorage).some((k) => k.startsWith('firebase:authUser:'));
   } catch {
     return false;
   }
+}
+
+const LOCAL_LOGO_KEY = 'ltorres_custom_logo_v1';
+const getLocalDefaultSigKey = (uid: string) => `ltorres_default_sig_${uid}`;
+
+function readLocalLogo(): string | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage.getItem(LOCAL_LOGO_KEY) : null;
+  } catch {
+    return null;
+  }
+}
+
+function readLocalDefaultSignature(uid: string): DefaultSignature | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(getLocalDefaultSigKey(uid));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DefaultSignature;
+    return hasSignatureData(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalDefaultSignature(uid: string, sig: DefaultSignature | null): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (sig && hasSignatureData(sig)) {
+      window.localStorage.setItem(getLocalDefaultSigKey(uid), JSON.stringify(sig));
+    } else {
+      window.localStorage.removeItem(getLocalDefaultSigKey(uid));
+    }
+  } catch {
+    // Ignorar errores de cuota de almacenamiento local
+  }
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code: unknown }).code).toLowerCase()
+      : '';
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return (
+    code.includes('permission-denied') ||
+    msg.includes('permission') ||
+    msg.includes('insufficient')
+  );
+}
+
+function normalizeUserProfile(raw: UserProfile): UserProfile {
+  if (raw.rol === 'admin') {
+    const localSig = !hasSignatureData(raw.firma_predeterminada)
+      ? readLocalDefaultSignature(raw.id)
+      : null;
+    return {
+      ...raw,
+      nombre: ADMIN_DEFAULT_NAME,
+      cargo: raw.cargo?.trim() || ADMIN_DEFAULT_CARGO,
+      firma_predeterminada: hasSignatureData(raw.firma_predeterminada)
+        ? raw.firma_predeterminada
+        : localSig || null,
+    };
+  }
+  return raw;
 }
 
 function MainApp() {
@@ -142,9 +221,18 @@ function MainApp() {
 
   const [acta, setActa] = useState<ActaDevolucion>(() => createDefaultActa());
   const [cloudActas, setCloudActas] = useState<ActaDevolucion[]>([]);
+  const [allProfiles, setAllProfiles] = useState<UserProfile[]>([]);
   const [autoCorrelativeEnabled, setAutoCorrelativeEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
+
+  const [customLogoUrl, setCustomLogoUrl] = useState<string | null>(() => readLocalLogo());
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [savingDefaultSignature, setSavingDefaultSignature] = useState(false);
+
+  // Evita volver a autocompletar si el admin limpió o cambió manualmente el firmante en el borrador actual
+  const adminDraftSignerInitRef = useRef(false);
+  const adminClearedSigRef = useRef(false);
 
   const effectiveRole: UserRole = userProfile?.rol || 'lector';
   const isAdmin = effectiveRole === 'admin';
@@ -172,9 +260,25 @@ function MainApp() {
       }
 
       if (userSnap && userSnap.exists()) {
-        const profile = { ...(userSnap.data() as UserProfile), id: user.uid };
+        const rawProfile = { ...(userSnap.data() as UserProfile), id: user.uid };
+        const profile = normalizeUserProfile(rawProfile);
         setUserProfile(profile);
         setAuthError(null);
+        // Sincronizar suavemente nombre y cargo del administrador en Firestore si faltan
+        if (
+          rawProfile.rol === 'admin' &&
+          (rawProfile.nombre !== ADMIN_DEFAULT_NAME || !rawProfile.cargo)
+        ) {
+          void updateDoc(userDocRef, {
+            nombre: ADMIN_DEFAULT_NAME,
+            cargo: profile.cargo || ADMIN_DEFAULT_CARGO,
+          }).catch(() => {
+            // Intentar actualizar al menos el nombre si las reglas aún no incluyen 'cargo'
+            if (rawProfile.nombre !== ADMIN_DEFAULT_NAME) {
+              void updateDoc(userDocRef, { nombre: ADMIN_DEFAULT_NAME }).catch(() => {});
+            }
+          });
+        }
         if (profile.rol === 'lector') {
           setActiveTab('historial');
           setReaderOpenedActa(false);
@@ -238,23 +342,46 @@ function MainApp() {
 
       if (adminSnap && adminSnap.empty) {
         // Primer usuario en iniciar sesión: registrar automáticamente como administrador ('admin')
+        const createdAt = new Date().toISOString();
         const firstAdminProfile: UserProfile = {
           id: user.uid,
-          nombre: displayName,
+          nombre: ADMIN_DEFAULT_NAME,
+          cargo: ADMIN_DEFAULT_CARGO,
           email: cleanEmail,
           rol: 'admin',
-          created_at: new Date().toISOString(),
+          created_at: createdAt,
         };
         try {
           const batch = writeBatch(db);
           batch.set(userDocRef, firstAdminProfile);
-          batch.set(doc(db, 'sistema', 'inicializacion'), {
+          batch.set(doc(db, SISTEMA_COLLECTION, 'inicializacion'), {
             adminUid: user.uid,
-            created_at: firstAdminProfile.created_at,
+            created_at: createdAt,
           });
           await batch.commit();
         } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `${PERFILES_COLLECTION}/${user.uid}`);
+          if (isPermissionDeniedError(err)) {
+            const legacyAdmin: UserProfile = {
+              id: user.uid,
+              nombre: ADMIN_DEFAULT_NAME,
+              email: cleanEmail,
+              rol: 'admin',
+              created_at: createdAt,
+            };
+            try {
+              const batch = writeBatch(db);
+              batch.set(userDocRef, legacyAdmin);
+              batch.set(doc(db, SISTEMA_COLLECTION, 'inicializacion'), {
+                adminUid: user.uid,
+                created_at: createdAt,
+              });
+              await batch.commit();
+            } catch (retryErr) {
+              handleFirestoreError(retryErr, OperationType.CREATE, `${PERFILES_COLLECTION}/${user.uid}`);
+            }
+          } else {
+            handleFirestoreError(err, OperationType.CREATE, `${PERFILES_COLLECTION}/${user.uid}`);
+          }
         }
         setUserProfile(firstAdminProfile);
         setAuthError(null);
@@ -281,7 +408,23 @@ function MainApp() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+
+    getRedirectResult(auth)
+      .catch((err: unknown) => {
+        if (!active) return;
+        setAuthError(mapFirebaseAuthError(err));
+      })
+      .finally(() => {
+        try {
+          window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+        } catch {
+          // Ignorar
+        }
+      });
+
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
+      if (!active) return;
       setFirebaseUser(nextUser);
       if (nextUser) {
         setAuthLoading(true);
@@ -291,14 +434,17 @@ function MainApp() {
             prev.creado_por_email ? prev : { ...prev, creado_por_email: nextUser.email || '' }
           );
         }
-        setAuthLoading(false);
+        if (active) setAuthLoading(false);
       } else {
         setUserProfile(null);
         setAuthLoading(false);
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [resolveUserProfile]);
 
   useEffect(() => {
@@ -327,6 +473,151 @@ function MainApp() {
     return () => unsubscribe();
   }, [firebaseUser, userProfile]);
 
+  // Cargar logo dinámico global en tiempo real desde Firestore (sistema/configuracion)
+  useEffect(() => {
+    if (!firebaseUser || !userProfile) return;
+
+    const configRef = doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID);
+    const unsubscribe = onSnapshot(
+      configRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as { logoDataUrl?: string };
+          const remoteLogo = typeof data.logoDataUrl === 'string' && data.logoDataUrl.trim()
+            ? data.logoDataUrl.trim()
+            : null;
+          setCustomLogoUrl(remoteLogo);
+          try {
+            if (remoteLogo) {
+              window.localStorage.setItem(LOCAL_LOGO_KEY, remoteLogo);
+            } else {
+              window.localStorage.removeItem(LOCAL_LOGO_KEY);
+            }
+          } catch {
+            // Ignorar error de localStorage
+          }
+        }
+      },
+      () => {
+        // Si las reglas remotas aún no incluyen sistema/configuracion, mantener el respaldo local sin fallar
+      }
+    );
+
+    return () => unsubscribe();
+  }, [firebaseUser, userProfile]);
+
+  // Cargar mapa de perfiles (para mostrar Nombre - Cargo en el Historial de Actas Emitidas)
+  useEffect(() => {
+    if (!firebaseUser || !userProfile || userProfile.rol !== 'admin') {
+      setAllProfiles(userProfile ? [userProfile] : []);
+      return;
+    }
+
+    const q = query(collection(db, PERFILES_COLLECTION));
+    const unsubscribe = onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs.map((d) =>
+          normalizeUserProfile({ ...(d.data() as UserProfile), id: d.id })
+        );
+        setAllProfiles(list);
+      },
+      () => {
+        setAllProfiles([userProfile]);
+      }
+    );
+    return () => unsubscribe();
+  }, [firebaseUser, userProfile]);
+
+  const profilesByEmail = useMemo(() => {
+    const map: Record<string, { nombre?: string; cargo?: string }> = {};
+    for (const p of allProfiles) {
+      const key = (p.email || '').trim().toLowerCase();
+      if (key) {
+        map[key] = { nombre: p.nombre, cargo: p.cargo };
+      }
+    }
+    if (userProfile?.email) {
+      const key = userProfile.email.trim().toLowerCase();
+      map[key] = { nombre: userProfile.nombre, cargo: userProfile.cargo };
+    }
+    return map;
+  }, [allProfiles, userProfile]);
+
+  // Autocompletar creador, firmante por defecto y firma predeterminada del admin en actas nuevas sin guardar
+  useEffect(() => {
+    if (!firebaseUser || !userProfile || acta.created_at) return;
+
+    setActa((prev) => {
+      if (prev.created_at) return prev;
+      let changed = false;
+      const next: ActaDevolucion = { ...prev };
+
+      if (!prev.creado_por_email && firebaseUser.email) {
+        next.creado_por_email = firebaseUser.email;
+        changed = true;
+      }
+      if (userProfile.nombre && prev.creado_por_nombre !== userProfile.nombre) {
+        next.creado_por_nombre = userProfile.nombre;
+        changed = true;
+      }
+      if (userProfile.cargo && prev.creado_por_cargo !== userProfile.cargo) {
+        next.creado_por_cargo = userProfile.cargo;
+        changed = true;
+      }
+
+      if (userProfile.rol === 'admin') {
+        const nextAlmacen = { ...prev.firmas.almacen };
+        let almacenChanged = false;
+
+        if (!adminDraftSignerInitRef.current && !prev.firmas.almacen.nombre) {
+          nextAlmacen.nombre = ADMIN_DEFAULT_NAME;
+          nextAlmacen.cargo = userProfile.cargo || ADMIN_DEFAULT_CARGO;
+          almacenChanged = true;
+          adminDraftSignerInitRef.current = true;
+        }
+
+        const defSig = userProfile.firma_predeterminada;
+        if (
+          !adminClearedSigRef.current &&
+          !hasSignatureData(prev.firmas.almacen) &&
+          hasSignatureData(defSig) &&
+          defSig
+        ) {
+          nextAlmacen.firmaTipo = defSig.firmaTipo;
+          nextAlmacen.firmaImagen = defSig.firmaTipo === 'draw' ? defSig.firmaImagen : '';
+          nextAlmacen.firmaTexto = defSig.firmaTipo === 'text' ? defSig.firmaTexto : '';
+          nextAlmacen.fecha = formatDateTimeAmPm();
+          almacenChanged = true;
+        }
+
+        if (almacenChanged) {
+          next.firmas = { ...prev.firmas, almacen: nextAlmacen };
+          changed = true;
+        }
+      } else {
+        // Para otros usuarios, el bloque de firma debe empezar vacío para que firmen con su propia rúbrica
+        if (!adminDraftSignerInitRef.current) {
+          adminDraftSignerInitRef.current = true;
+          if (prev.firmas.almacen.fecha && !hasSignatureData(prev.firmas.almacen)) {
+            next.firmas = {
+              ...prev.firmas,
+              almacen: {
+                ...prev.firmas.almacen,
+                fecha: '',
+                firmaImagen: '',
+                firmaTexto: '',
+              },
+            };
+            changed = true;
+          }
+        }
+      }
+
+      return changed ? next : prev;
+    });
+  }, [firebaseUser, userProfile, acta.created_at]);
+
   useEffect(() => {
     if (!firebaseUser || !userProfile || acta.created_at || !autoCorrelativeEnabled) return;
     const currentKey = resolveCostCenterKey(acta);
@@ -342,6 +633,152 @@ function MainApp() {
     (costCenterKey: CostCenterKey) => computeNextRegistroNumber(cloudActas, costCenterKey),
     [cloudActas]
   );
+
+  const handleUploadCustomLogo = async (file: File) => {
+    if (!isAdmin) return;
+    setUploadingLogo(true);
+    try {
+      const optimized = await compressLogoToDataUrl(file);
+      setCustomLogoUrl(optimized.dataUrl);
+      try {
+        window.localStorage.setItem(LOCAL_LOGO_KEY, optimized.dataUrl);
+      } catch {
+        // Ignorar cuota local
+      }
+
+      try {
+        await setDoc(doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID), {
+          logoDataUrl: optimized.dataUrl,
+          logoName: optimized.fileName,
+          updated_at: new Date().toISOString(),
+          updated_by: firebaseUser?.email || '',
+        });
+        showToast(
+          'success',
+          'Logo principal actualizado en Cloud Firestore. Se mostrará en todas las actas y vistas previas.'
+        );
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          showToast(
+            'info',
+            'Logo aplicado en este equipo. Actualiza firestore.rules en Firebase Console para sincronizarlo en todos los dispositivos.'
+          );
+        } else {
+          throw err;
+        }
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'No se pudo cargar el nuevo logo.';
+      showToast('error', msg);
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleResetCustomLogo = async () => {
+    if (!isAdmin) return;
+    setUploadingLogo(true);
+    try {
+      setCustomLogoUrl(null);
+      try {
+        window.localStorage.removeItem(LOCAL_LOGO_KEY);
+      } catch {
+        // Ignorar
+      }
+      try {
+        await deleteDoc(doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID));
+        showToast('info', 'Logo restaurado al formato por defecto.');
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          showToast('info', 'Logo restaurado localmente.');
+        } else {
+          throw err;
+        }
+      }
+    } catch (err: unknown) {
+      showToast('error', err instanceof Error ? err.message : 'No se pudo restaurar el logo.');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleSaveDefaultSignature = async (sig: DefaultSignature | null) => {
+    if (!isAdmin || !userProfile) return;
+    setSavingDefaultSignature(true);
+    try {
+      const cleanSig: DefaultSignature | null =
+        sig && hasSignatureData(sig)
+          ? {
+              firmaTipo: sig.firmaTipo,
+              firmaImagen: sig.firmaTipo === 'draw' ? sig.firmaImagen : '',
+              firmaTexto: sig.firmaTipo === 'text' ? sig.firmaTexto.trim() : '',
+            }
+          : null;
+
+      writeLocalDefaultSignature(userProfile.id, cleanSig);
+      setUserProfile((prev) =>
+        prev ? { ...prev, firma_predeterminada: cleanSig } : prev
+      );
+
+      if (cleanSig) {
+        adminClearedSigRef.current = false;
+      }
+
+      try {
+        await updateDoc(doc(db, PERFILES_COLLECTION, userProfile.id), {
+          nombre: userProfile.nombre || ADMIN_DEFAULT_NAME,
+          cargo: userProfile.cargo || ADMIN_DEFAULT_CARGO,
+          firma_predeterminada: cleanSig,
+        });
+        showToast(
+          'success',
+          cleanSig
+            ? 'Firma predeterminada guardada en tu perfil. Se cargará automáticamente en cada nueva acta.'
+            : 'Firma predeterminada eliminada de tu perfil.'
+        );
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          showToast(
+            'info',
+            cleanSig
+              ? 'Firma predeterminada guardada en este navegador. Actualiza firestore.rules en Firebase Console para sincronizarla en otros dispositivos.'
+              : 'Firma predeterminada eliminada localmente.'
+          );
+        } else {
+          throw err;
+        }
+      }
+    } catch (err: unknown) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo guardar la firma predeterminada.'
+      );
+    } finally {
+      setSavingDefaultSignature(false);
+    }
+  };
+
+  const handleApplyDefaultSignature = () => {
+    if (!isAdmin || !hasSignatureData(userProfile?.firma_predeterminada)) return;
+    const defSig = userProfile?.firma_predeterminada;
+    if (!defSig) return;
+    adminClearedSigRef.current = false;
+    setActa((prev) => ({
+      ...prev,
+      firmas: {
+        ...prev.firmas,
+        almacen: {
+          ...prev.firmas.almacen,
+          firmaTipo: defSig.firmaTipo,
+          firmaImagen: defSig.firmaTipo === 'draw' ? defSig.firmaImagen : '',
+          firmaTexto: defSig.firmaTipo === 'text' ? defSig.firmaTexto : '',
+          fecha: formatDateTimeAmPm(),
+          nombre: prev.firmas.almacen.nombre || ADMIN_DEFAULT_NAME,
+          cargo: prev.firmas.almacen.cargo || userProfile?.cargo || ADMIN_DEFAULT_CARGO,
+        },
+      },
+    }));
+  };
 
   const handleSaveActa = async () => {
     if (isReader) {
@@ -359,21 +796,67 @@ function MainApp() {
       return;
     }
 
+    // Firma obligatoria para usuarios no administradores
+    if (!isAdmin && !hasSignatureData(acta.firmas.almacen)) {
+      showToast(
+        'error',
+        'Firma obligatoria: debe dibujar o subir su propia firma en el bloque ALMACEN SEPCON antes de guardar el acta.'
+      );
+      return;
+    }
+
     setSaving(true);
     try {
-      const nowIso = new Date().toISOString();
+      const nowDate = new Date();
+      const nowIso = nowDate.toISOString();
+      const nowDateTime = formatDateTimeAmPm(nowDate);
       const actaId = acta.id || crypto.randomUUID();
       const isUpdate = Boolean(acta.created_at);
       const cleanedMedia = stripBase64FromMetadata(acta.fotos, acta.pdfs);
 
+      // Fecha y hora automática (DD/MM/AAAA HH:MM AM/PM) en el bloque de firma al guardar
+      const hasAlmacenSig = hasSignatureData(acta.firmas.almacen);
+      const almacenHasAmPm = /\b(AM|PM)\b/i.test(acta.firmas.almacen.fecha || '');
+      const stampedAlmacen = {
+        ...acta.firmas.almacen,
+        fecha: !isUpdate
+          ? nowDateTime
+          : hasAlmacenSig && !almacenHasAmPm
+            ? nowDateTime
+            : acta.firmas.almacen.fecha || nowDateTime,
+      };
+
+      const stampedFirmas = {
+        ...acta.firmas,
+        almacen: stampedAlmacen,
+      };
+
+      const creatorName =
+        acta.creado_por_nombre ||
+        userProfile?.nombre ||
+        (isAdmin ? ADMIN_DEFAULT_NAME : '');
+      const creatorCargo =
+        acta.creado_por_cargo ||
+        userProfile?.cargo ||
+        (isAdmin ? ADMIN_DEFAULT_CARGO : '');
+      const emissionTimestamp =
+        acta.fecha_hora_emision ||
+        (isUpdate && acta.created_at
+          ? formatDateTimeAmPm(new Date(acta.created_at))
+          : nowDateTime);
+
       const payload: ActaDevolucion = stripUndefined({
         ...acta,
         id: actaId,
+        firmas: stampedFirmas,
         fotos: cleanedMedia.fotos,
         pdfs: cleanedMedia.pdfs,
         eliminada: acta.eliminada ?? false,
         creado_por_id: acta.creado_por_id || firebaseUser.uid,
         creado_por_email: acta.creado_por_email || firebaseUser.email || '',
+        ...(creatorName ? { creado_por_nombre: creatorName } : {}),
+        ...(creatorCargo ? { creado_por_cargo: creatorCargo } : {}),
+        fecha_hora_emision: emissionTimestamp,
         created_at: acta.created_at || nowIso,
         updated_at: nowIso,
       });
@@ -384,23 +867,47 @@ function MainApp() {
         pdfs: acta.pdfs,
       };
 
+      const buildLegacyPayload = (): Record<string, unknown> => {
+        const clone = { ...(payload as unknown as Record<string, unknown>) };
+        delete clone.creado_por_nombre;
+        delete clone.creado_por_cargo;
+        delete clone.fecha_hora_emision;
+        return clone;
+      };
+
       const docRef = doc(db, ACTAS_COLLECTION, actaId);
       if (isUpdate) {
         try {
           await updateDoc(docRef, payload as unknown as Record<string, unknown>);
         } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `${ACTAS_COLLECTION}/${actaId}`);
+          if (isPermissionDeniedError(err)) {
+            try {
+              await updateDoc(docRef, buildLegacyPayload());
+            } catch (retryErr) {
+              handleFirestoreError(retryErr, OperationType.UPDATE, `${ACTAS_COLLECTION}/${actaId}`);
+            }
+          } else {
+            handleFirestoreError(err, OperationType.UPDATE, `${ACTAS_COLLECTION}/${actaId}`);
+          }
         }
         setActa(hydratedState);
-        showToast('success', `Acta ${acta.numero_registro} actualizada en Cloud Firestore.`);
+        showToast('success', `Acta ${acta.numero_registro} actualizada (${stampedAlmacen.fecha}).`);
       } else {
         try {
           await setDoc(docRef, payload);
         } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `${ACTAS_COLLECTION}/${actaId}`);
+          if (isPermissionDeniedError(err)) {
+            try {
+              await setDoc(docRef, buildLegacyPayload());
+            } catch (retryErr) {
+              handleFirestoreError(retryErr, OperationType.CREATE, `${ACTAS_COLLECTION}/${actaId}`);
+            }
+          } else {
+            handleFirestoreError(err, OperationType.CREATE, `${ACTAS_COLLECTION}/${actaId}`);
+          }
         }
         setActa(hydratedState);
-        showToast('success', `Acta ${acta.numero_registro} guardada en Cloud Firestore.`);
+        showToast('success', `Acta ${acta.numero_registro} guardada (${nowDateTime}).`);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error inesperado al guardar en Firestore.';
@@ -414,8 +921,37 @@ function MainApp() {
     if (isReader) return;
     const defaultKey: CostCenterKey = '4500.04';
     const nextReg = computeNextRegistroNumber(cloudActas, defaultKey);
+    const base = createDefaultActa(firebaseUser?.email || '', nextReg, defaultKey);
+
+    base.creado_por_nombre = userProfile?.nombre || (isAdmin ? ADMIN_DEFAULT_NAME : '');
+    base.creado_por_cargo = userProfile?.cargo || (isAdmin ? ADMIN_DEFAULT_CARGO : '');
+
+    if (isAdmin) {
+      const defSig = userProfile?.firma_predeterminada;
+      const hasDef = hasSignatureData(defSig);
+      base.firmas.almacen = {
+        fecha: formatDateTimeAmPm(),
+        firmaTipo: hasDef && defSig ? defSig.firmaTipo : 'draw',
+        firmaImagen: hasDef && defSig && defSig.firmaTipo === 'draw' ? defSig.firmaImagen : '',
+        firmaTexto: hasDef && defSig && defSig.firmaTipo === 'text' ? defSig.firmaTexto : '',
+        nombre: ADMIN_DEFAULT_NAME,
+        cargo: userProfile?.cargo || ADMIN_DEFAULT_CARGO,
+      };
+    } else {
+      base.firmas.almacen = {
+        fecha: '',
+        firmaTipo: 'draw',
+        firmaImagen: '',
+        firmaTexto: '',
+        nombre: '',
+        cargo: '',
+      };
+    }
+
+    adminDraftSignerInitRef.current = true;
+    adminClearedSigRef.current = false;
     setAutoCorrelativeEnabled(true);
-    setActa(createDefaultActa(firebaseUser?.email || '', nextReg, defaultKey));
+    setActa(base);
     setActiveTab('editor');
     showToast(
       'info',
@@ -425,6 +961,8 @@ function MainApp() {
 
   const handleOpenActaFromHistory = async (selected: ActaDevolucion) => {
     setAutoCorrelativeEnabled(false);
+    adminDraftSignerInitRef.current = true;
+    adminClearedSigRef.current = true;
     setActa(selected);
     if (isReader) {
       setReaderOpenedActa(true);
@@ -442,8 +980,11 @@ function MainApp() {
 
   const handleSignOut = async () => {
     await signOut(auth);
+    adminDraftSignerInitRef.current = false;
+    adminClearedSigRef.current = false;
     setFirebaseUser(null);
     setUserProfile(null);
+    setActa(createDefaultActa());
   };
 
   if (authLoading) {
@@ -488,17 +1029,17 @@ function MainApp() {
 
           {/* Zona 3: Usuario / Rol / Sesión (siempre visible arriba a la derecha en móvil y PC) */}
           <div className="order-2 lg:order-3 flex items-center gap-2 sm:gap-3 shrink-0 ml-auto lg:ml-0">
-            <div className="hidden md:flex items-center gap-1.5 text-xs text-[#EBF3FA] truncate max-w-[260px]">
-              <span className="font-semibold text-white truncate">
+            <div className="hidden md:flex flex-col items-end leading-tight text-xs text-[#EBF3FA] max-w-[270px]">
+              <span className="font-semibold text-white truncate max-w-full">
                 {userProfile.nombre || firebaseUser.email}
               </span>
-              <span aria-hidden="true" className="text-sky-300/60">
-                ·
+              <span className="text-[10px] text-sky-200 font-medium truncate max-w-full">
+                {userProfile.cargo ? `${userProfile.cargo} · ` : ''}
+                {roleBadgeLabel}
               </span>
-              <span className="text-sky-200 font-medium">{roleBadgeLabel}</span>
             </div>
-            <span className="md:hidden text-[11px] font-medium text-sky-200 truncate max-w-[110px]">
-              {roleBadgeLabel}
+            <span className="md:hidden text-[11px] font-medium text-sky-200 truncate max-w-[130px]">
+              {userProfile.nombre ? userProfile.nombre.split(' ')[0] : roleBadgeLabel} · {roleBadgeLabel}
             </span>
             <button
               type="button"
@@ -625,7 +1166,13 @@ function MainApp() {
         )}
 
         {activeTab === 'usuarios' && isAdmin ? (
-          <UsuariosRoles currentUserId={firebaseUser.uid} onNotify={showToast} />
+          <UsuariosRoles
+            currentUserId={firebaseUser.uid}
+            currentUserProfile={userProfile}
+            savingDefaultSignature={savingDefaultSignature}
+            onSaveDefaultSignature={handleSaveDefaultSignature}
+            onNotify={showToast}
+          />
         ) : activeTab === 'papelera' && isAdmin ? (
           <PapeleraActas onNotify={showToast} />
         ) : activeTab === 'editor' && (!isReader || readerOpenedActa) ? (
@@ -637,6 +1184,18 @@ function MainApp() {
             getNextRegistro={getNextRegistroForCostCenter}
             onRegistroManualEdit={() => setAutoCorrelativeEnabled(false)}
             onCostCenterAutoNumber={() => setAutoCorrelativeEnabled(true)}
+            isAdmin={isAdmin}
+            customLogoUrl={customLogoUrl}
+            uploadingLogo={uploadingLogo}
+            onUploadLogo={handleUploadCustomLogo}
+            onResetLogo={handleResetCustomLogo}
+            hasDefaultSignature={hasSignatureData(userProfile.firma_predeterminada)}
+            savingDefaultSignature={savingDefaultSignature}
+            onSaveDefaultSignature={async (sig) => handleSaveDefaultSignature(sig)}
+            onApplyDefaultSignature={handleApplyDefaultSignature}
+            onClearAlmacenSignature={() => {
+              if (isAdmin) adminClearedSigRef.current = true;
+            }}
             onBackToHistory={
               isReader
                 ? () => {
@@ -654,6 +1213,8 @@ function MainApp() {
             onOpenActa={handleOpenActaFromHistory}
             canEdit={!isReader}
             currentUserEmail={firebaseUser.email || ''}
+            customLogoUrl={customLogoUrl}
+            profilesByEmail={profilesByEmail}
             onNotify={showToast}
           />
         )}

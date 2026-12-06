@@ -4,9 +4,15 @@ import {
   setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
 } from 'firebase/auth';
-import { AlertCircle, Eye, EyeOff, Lock, Mail } from 'lucide-react';
-import { auth, authPersistenceReady, googleProvider } from '../lib/firebase';
+import { AlertCircle, ExternalLink, Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import {
+  auth,
+  authPersistenceReady,
+  GOOGLE_REDIRECT_PENDING_KEY,
+  googleProvider,
+} from '../lib/firebase';
 import warehouseBackdrop from '../assets/images/warehouse_backdrop_1796268853522.jpg';
 
 interface AuthScreenProps {
@@ -94,7 +100,57 @@ function GoogleLogo() {
   );
 }
 
-function mapFirebaseAuthError(err: unknown): string {
+function isPopupOrIframeAuthError(err: unknown): boolean {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code: unknown }).code).toLowerCase()
+      : '';
+  const message = (err instanceof Error ? err.message : String(err)).toLowerCase();
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return false;
+  }
+
+  if (
+    code === 'auth/popup-blocked' ||
+    code === 'auth/operation-not-supported-in-this-environment' ||
+    code === 'auth/web-storage-unsupported'
+  ) {
+    return true;
+  }
+
+  return (
+    message.includes('window.open') ||
+    message.includes('popup-blocked') ||
+    message.includes('popup blocked') ||
+    message.includes('unable to open a popup') ||
+    message.includes('blocked a frame') ||
+    message.includes('iframe') ||
+    message.includes('sandbox') ||
+    message.includes('cross-origin-opener-policy')
+  );
+}
+
+function isRunningInIframe(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function openCurrentAppInNewTab(): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return;
+  const link = document.createElement('a');
+  link.href = window.location.href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+export function mapFirebaseAuthError(err: unknown): string {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code: unknown }).code)
@@ -117,16 +173,18 @@ function mapFirebaseAuthError(err: unknown): string {
     case 'auth/cancelled-popup-request':
       return 'Se canceló la solicitud anterior de inicio de sesión. Toca "Ingresar con Google" una sola vez.';
     case 'auth/popup-blocked':
-      return 'Tu navegador bloqueó la ventana emergente de Google. Por favor, habilita las ventanas emergentes (pop-ups) en tu navegador e intenta nuevamente, o ingresa con tu correo electrónico y contraseña.';
+      return 'Tu navegador bloqueó la ventana emergente de Google. Abre la aplicación en una pestaña nueva o habilita las ventanas emergentes e intenta nuevamente.';
     case 'auth/missing-initial-state':
-      return 'El navegador bloqueó el almacenamiento temporal necesario para Google. Habilita las ventanas emergentes y cookies, o ingresa con tu correo electrónico y contraseña.';
+      return 'El navegador bloqueó el almacenamiento temporal necesario para Google. Abre la app en Chrome o Safari en una pestaña independiente, o ingresa con tu correo electrónico y contraseña.';
     case 'auth/unauthorized-domain':
       return `El dominio actual (${window.location.hostname}) no está autorizado en Firebase Console > Authentication > Settings > Authorized domains.`;
     case 'auth/operation-not-allowed':
       return 'Este método de acceso no está habilitado en Firebase Console > Authentication > Sign-in method.';
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'El navegador o marco actual no permite ventanas emergentes de Google. Abre la aplicación en una pestaña nueva para iniciar sesión con Google.';
     default:
       if (message.toLowerCase().includes('missing initial state')) {
-        return 'El navegador bloqueó el almacenamiento temporal necesario para Google. Habilita las ventanas emergentes y cookies, o ingresa con tu correo electrónico y contraseña.';
+        return 'El navegador bloqueó el almacenamiento temporal necesario para Google. Abre la app en Chrome o Safari en una pestaña independiente, o ingresa con tu correo electrónico y contraseña.';
       }
       return message || 'Error al iniciar sesión con Firebase.';
   }
@@ -138,6 +196,8 @@ export function AuthScreen({ externalError }: AuthScreenProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleStatusLabel, setGoogleStatusLabel] = useState('Conectando con Google...');
+  const [showNewTabFallback, setShowNewTabFallback] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const displayError = errorMsg || externalError || null;
@@ -145,6 +205,7 @@ export function AuthScreen({ externalError }: AuthScreenProps) {
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    setShowNewTabFallback(false);
     setLoading(true);
 
     try {
@@ -158,18 +219,82 @@ export function AuthScreen({ externalError }: AuthScreenProps) {
     }
   };
 
+  const triggerGoogleRedirect = async () => {
+    setGoogleStatusLabel('Redirigiendo a Google...');
+    try {
+      window.sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, '1');
+    } catch {
+      // Ignorar si sessionStorage está restringido
+    }
+    await signInWithRedirect(auth, googleProvider);
+  };
+
   const handleGoogleSignIn = async () => {
     setErrorMsg(null);
+    setShowNewTabFallback(false);
+    setGoogleStatusLabel('Conectando con Google...');
     setGoogleLoading(true);
 
     try {
-      await authPersistenceReady;
-      await setPersistence(auth, browserLocalPersistence);
+      // Llamar signInWithPopup de forma inmediata dentro del clic para conservar
+      // el gesto de usuario y evitar que el navegador bloquee la ventana emergente.
       await signInWithPopup(auth, googleProvider);
     } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code: unknown }).code).toLowerCase()
+          : '';
+      const inIframe = isRunningInIframe();
+      const userCancelled =
+        code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request';
+
+      if (inIframe && !userCancelled) {
+        // Dentro de un iframe (como la vista previa embebida), mostrar siempre la opción
+        // de abrir en pestaña nueva (_blank) y el botón directo para signInWithRedirect.
+        setShowNewTabFallback(true);
+        if (isPopupOrIframeAuthError(err) || code === 'auth/internal-error') {
+          openCurrentAppInNewTab();
+          setErrorMsg(
+            'La vista previa embebida impidió abrir la ventana emergente de Google. Abre la aplicación en una pestaña nueva para iniciar sesión con Google, o prueba la redirección directa.'
+          );
+        } else {
+          setErrorMsg(
+            `${mapFirebaseAuthError(err)} También puedes abrir la aplicación en una pestaña nueva para iniciar sesión con Google.`
+          );
+        }
+        setGoogleLoading(false);
+        return;
+      }
+
+      if (isPopupOrIframeAuthError(err)) {
+        // En pestaña independiente: fallback automático a signInWithRedirect
+        try {
+          await triggerGoogleRedirect();
+          return;
+        } catch (redirectErr: unknown) {
+          try {
+            window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+          } catch {
+            // Ignorar
+          }
+          setErrorMsg(mapFirebaseAuthError(redirectErr));
+          setGoogleLoading(false);
+          return;
+        }
+      }
+
       setErrorMsg(mapFirebaseAuthError(err));
     } finally {
-      setGoogleLoading(false);
+      // Si se inició redirect exitoso el navegador navegará fuera; si no, restablecer estado
+      let redirectPending = false;
+      try {
+        redirectPending = window.sessionStorage.getItem(GOOGLE_REDIRECT_PENDING_KEY) === '1';
+      } catch {
+        redirectPending = false;
+      }
+      if (!redirectPending) {
+        setGoogleLoading(false);
+      }
     }
   };
 
@@ -222,9 +347,42 @@ export function AuthScreen({ externalError }: AuthScreenProps) {
         {/* Acceso Principal: Correo electrónico y Contraseña */}
         <form onSubmit={handleEmailSubmit} className="flex flex-col gap-3.5">
           {displayError && (
-            <div className="flex items-start gap-2.5 p-3 rounded-lg bg-red-950/75 border border-red-400/45 text-red-200 text-xs">
-              <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-              <span>{displayError}</span>
+            <div className="flex flex-col gap-2.5 p-3 rounded-lg bg-red-950/75 border border-red-400/45 text-red-200 text-xs">
+              <div className="flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <span>{displayError}</span>
+              </div>
+              {showNewTabFallback && typeof window !== 'undefined' && (
+                <div className="flex flex-wrap items-center gap-2 pl-6">
+                  <a
+                    href={window.location.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold text-white bg-[#0066B3] hover:bg-[#0077CC] rounded border border-sky-400/60 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Abrir en pestaña nueva
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGoogleLoading(true);
+                      void triggerGoogleRedirect().catch((redirectErr) => {
+                        try {
+                          window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+                        } catch {
+                          // Ignorar
+                        }
+                        setErrorMsg(mapFirebaseAuthError(redirectErr));
+                        setGoogleLoading(false);
+                      });
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-sky-200 hover:text-white bg-white/10 hover:bg-white/15 rounded border border-white/20 cursor-pointer"
+                  >
+                    Probar redirección aquí
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -299,7 +457,7 @@ export function AuthScreen({ externalError }: AuthScreenProps) {
             className="w-full inline-flex items-center justify-center gap-2 py-2 px-3.5 text-xs font-semibold text-slate-200 bg-white/10 hover:bg-white/15 disabled:opacity-60 rounded-lg border border-slate-400/30 transition-all cursor-pointer"
           >
             <GoogleLogo />
-            {googleLoading ? 'Conectando con Google...' : 'Ingresar con Google'}
+            {googleLoading ? googleStatusLabel : 'Ingresar con Google'}
           </button>
           <p className="text-[11px] text-center text-sky-200/80">
             Recomendado abrir en Chrome o Safari si usas celular

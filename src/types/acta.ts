@@ -1,11 +1,44 @@
 export type UserRole = 'admin' | 'editor' | 'lector';
 
+export interface DefaultSignature {
+  firmaTipo: 'draw' | 'text';
+  firmaImagen: string;
+  firmaTexto: string;
+}
+
 export interface UserProfile {
   id: string;
   nombre: string;
   email: string;
+  cargo?: string;
   rol: UserRole;
+  firma_predeterminada?: DefaultSignature | null;
   created_at?: string;
+}
+
+export const ADMIN_DEFAULT_NAME = 'Luis Torres Vargas';
+export const ADMIN_DEFAULT_CARGO = 'Operario de Almacén';
+
+export interface AlmacenSignerOption {
+  nombre: string;
+  cargo: string;
+}
+
+export const ALMACEN_SIGNER_OPTIONS: AlmacenSignerOption[] = [
+  { nombre: 'Luis Torres Vargas', cargo: 'Operario de Almacén' },
+  { nombre: 'Carlos Gutierrez', cargo: 'Jefe de Almacén' },
+];
+
+export function findAlmacenSignerByName(rawName?: string): AlmacenSignerOption | undefined {
+  const clean = (rawName || '').trim().toLowerCase();
+  if (!clean) return undefined;
+  return ALMACEN_SIGNER_OPTIONS.find((opt) => opt.nombre.toLowerCase() === clean);
+}
+
+export function findAlmacenSignerByCargo(rawCargo?: string): AlmacenSignerOption | undefined {
+  const clean = (rawCargo || '').trim().toLowerCase();
+  if (!clean) return undefined;
+  return ALMACEN_SIGNER_OPTIONS.find((opt) => opt.cargo.toLowerCase() === clean);
 }
 
 export interface ActaItem {
@@ -107,6 +140,9 @@ export interface ActaDevolucion {
   eliminada_por?: string | null;
   creado_por_id?: string;
   creado_por_email?: string;
+  creado_por_nombre?: string;
+  creado_por_cargo?: string;
+  fecha_hora_emision?: string;
   created_at?: string;
   updated_at?: string;
 }
@@ -141,12 +177,49 @@ export function createEmptySignature(defaultFecha = ''): SignatureData {
   };
 }
 
+export function hasSignatureData(sig?: Partial<SignatureData> | null): boolean {
+  if (!sig) return false;
+  return (
+    (sig.firmaTipo === 'draw' && Boolean(sig.firmaImagen)) ||
+    (sig.firmaTipo === 'text' && Boolean(sig.firmaTexto?.trim()))
+  );
+}
+
 export function getTodayFormatted(): string {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, '0');
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const yyyy = now.getFullYear();
   return `${dd}/${mm}/${yyyy}`;
+}
+
+export function formatDateTimeAmPm(date: Date = new Date()): string {
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const yyyy = date.getFullYear();
+  let hours = date.getHours();
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const ampm = hours >= 12 ? 'PM' : 'AM';
+  hours = hours % 12;
+  if (hours === 0) hours = 12;
+  const hh = String(hours).padStart(2, '0');
+  return `${dd}/${mm}/${yyyy} ${hh}:${minutes} ${ampm}`;
+}
+
+export function formatActaEmissionDateTime(acta: Pick<ActaDevolucion, 'fecha_hora_emision' | 'created_at' | 'fecha' | 'firmas'>): string {
+  if (acta.fecha_hora_emision && acta.fecha_hora_emision.trim()) {
+    return acta.fecha_hora_emision.trim();
+  }
+  if (acta.firmas?.almacen?.fecha && /\b(AM|PM)\b/i.test(acta.firmas.almacen.fecha)) {
+    return acta.firmas.almacen.fecha.trim();
+  }
+  if (acta.created_at) {
+    const parsed = new Date(acta.created_at);
+    if (!Number.isNaN(parsed.getTime())) {
+      return formatDateTimeAmPm(parsed);
+    }
+  }
+  return acta.fecha || '-';
 }
 
 export type CostCenterKey = '4500.04' | '4500-FG' | '4500-IEC';

@@ -162,6 +162,120 @@ export async function compressImageToJpegDataUrl(file: File): Promise<{
   };
 }
 
+function canvasToMimeBlob(
+  canvas: HTMLCanvasElement,
+  mime: string,
+  quality?: number
+): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('No se pudo procesar la imagen en el navegador.'));
+      },
+      mime,
+      quality
+    );
+  });
+}
+
+async function compressGraphicToDataUrl(
+  file: File,
+  maxWidth: number,
+  maxHeight: number,
+  maxBytes: number,
+  fallbackName: string
+): Promise<{ dataUrl: string; fileName: string; size: number; type: string }> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Por favor seleccione un archivo de imagen válido (PNG o JPG).');
+  }
+
+  const img = await loadImageElement(file);
+  const origW = img.naturalWidth || img.width || 1;
+  const origH = img.naturalHeight || img.height || 1;
+  const scale = Math.min(1, maxWidth / origW, maxHeight / origH);
+  let w = Math.max(1, Math.round(origW * scale));
+  let h = Math.max(1, Math.round(origH * scale));
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('El navegador no soporta procesamiento de imágenes en Canvas.');
+  }
+
+  const preferPng = file.type === 'image/png' || file.type === 'image/webp';
+  const draw = (targetW: number, targetH: number, opaqueBg: boolean) => {
+    canvas.width = Math.max(1, targetW);
+    canvas.height = Math.max(1, targetH);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (opaqueBg) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  };
+
+  let blob: Blob;
+  let finalMime = preferPng ? 'image/png' : 'image/jpeg';
+
+  if (preferPng) {
+    draw(w, h, false);
+    blob = await canvasToMimeBlob(canvas, 'image/png');
+    const shrinkSteps = [0.8, 0.65, 0.5];
+    for (const factor of shrinkSteps) {
+      if (blob.size <= maxBytes) break;
+      draw(Math.round(w * factor), Math.round(h * factor), false);
+      blob = await canvasToMimeBlob(canvas, 'image/png');
+    }
+    if (blob.size > maxBytes) {
+      finalMime = 'image/jpeg';
+      draw(w, h, true);
+      blob = await canvasToMimeBlob(canvas, 'image/jpeg', 0.82);
+    }
+  } else {
+    draw(w, h, true);
+    blob = await canvasToMimeBlob(canvas, 'image/jpeg', 0.86);
+  }
+
+  if (finalMime === 'image/jpeg' && blob.size > maxBytes) {
+    for (const q of [0.75, 0.65, 0.55, 0.45]) {
+      if (blob.size <= maxBytes) break;
+      blob = await canvasToMimeBlob(canvas, 'image/jpeg', q);
+    }
+    if (blob.size > maxBytes) {
+      w = Math.round(w * 0.7);
+      h = Math.round(h * 0.7);
+      draw(w, h, true);
+      blob = await canvasToMimeBlob(canvas, 'image/jpeg', 0.6);
+    }
+  }
+
+  const dataUrl = await blobToDataUrl(blob);
+  const ext = finalMime === 'image/png' ? 'png' : 'jpg';
+  const baseName = file.name.replace(/\.[^.]+$/, '') || fallbackName;
+  return {
+    dataUrl,
+    fileName: `${sanitizeFileName(baseName)}.${ext}`,
+    size: blob.size,
+    type: finalMime,
+  };
+}
+
+/**
+ * Optimiza el logo del encabezado del acta (PNG con transparencia o JPG, < 180 KB)
+ * para almacenarlo directamente en Cloud Firestore.
+ */
+export async function compressLogoToDataUrl(file: File) {
+  return compressGraphicToDataUrl(file, 480, 180, 180 * 1024, 'logo_acta');
+}
+
+/**
+ * Optimiza una imagen de firma subida (PNG con transparencia o JPG, < 90 KB).
+ */
+export async function compressSignatureImageToDataUrl(file: File) {
+  return compressGraphicToDataUrl(file, 520, 200, 90 * 1024, 'firma_usuario');
+}
+
 /**
  * Valida que el PDF pese <= 700 KB y lo convierte a Data URL Base64.
  */
@@ -380,21 +494,45 @@ export function stripBase64FromMetadata(
 }
 
 /**
- * Convierte un Data URL Base64 en un Blob URL seguro para descarga o visualización en navegadores.
+ * Decodifica un Data URL Base64 a Uint8Array tolerando saltos de línea o espacios.
  */
-export function dataUrlToBlobUrl(dataUrl: string): string {
-  if (!dataUrl.startsWith('data:')) return dataUrl;
-  const [header, base64Data] = dataUrl.split(',');
-  if (!base64Data) return dataUrl;
-  const mimeMatch = header.match(/data:([^;]+);/);
-  const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
-  const binary = atob(base64Data);
+export function dataUrlToBytes(dataUrl: string): Uint8Array {
+  const commaIdx = dataUrl.indexOf(',');
+  const rawBase64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+  const cleanBase64 = rawBase64.replace(/\s+/g, '');
+  const binary = atob(cleanBase64);
   const len = binary.length;
   const bytes = new Uint8Array(len);
   for (let i = 0; i < len; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
-  const blob = new Blob([bytes], { type: mime });
+  return bytes;
+}
+
+/**
+ * Convierte un Data URL Base64 en un Blob URL seguro para descarga o visualización en navegadores.
+ * Permite indicar `overrideMime` (ej. 'application/pdf') cuando el archivo fue cargado sin tipo MIME.
+ */
+export function dataUrlToBlobUrl(dataUrl: string, overrideMime?: string): string {
+  if (!dataUrl.startsWith('data:')) return dataUrl;
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx < 0) return dataUrl;
+  const header = dataUrl.slice(0, commaIdx);
+  const base64Data = dataUrl.slice(commaIdx + 1);
+  if (!base64Data) return dataUrl;
+
+  const mimeMatch = header.match(/data:([^;]+);/i);
+  const detectedMime = mimeMatch ? mimeMatch[1].trim().toLowerCase() : '';
+  const mime =
+    overrideMime ||
+    (detectedMime && detectedMime !== 'application/octet-stream'
+      ? detectedMime
+      : 'application/octet-stream');
+
+  const bytes = dataUrlToBytes(dataUrl);
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  const blob = new Blob([copy.buffer], { type: mime });
   return URL.createObjectURL(blob);
 }
 
@@ -403,7 +541,10 @@ export function dataUrlToBlobUrl(dataUrl: string): string {
  */
 export function triggerAttachmentDownload(url: string, fileName: string): void {
   const isData = url.startsWith('data:');
-  const href = isData ? dataUrlToBlobUrl(url) : url;
+  const isPdf = fileName.toLowerCase().endsWith('.pdf');
+  const href = isData
+    ? dataUrlToBlobUrl(url, isPdf ? 'application/pdf' : undefined)
+    : url;
   const link = document.createElement('a');
   link.href = href;
   link.download = fileName;

@@ -42,12 +42,24 @@ service cloud.firestore {
       return isSignedIn() && hasProfile() && (myRole() == 'admin' || myRole() == 'editor');
     }
 
+    function isValidDefaultSignature(sig) {
+      return sig == null || (
+        sig is map
+        && sig.keys().hasOnly(['firmaTipo', 'firmaImagen', 'firmaTexto'])
+        && sig.firmaTipo in ['draw', 'text']
+        && (!('firmaImagen' in sig) || (sig.firmaImagen is string && sig.firmaImagen.size() <= 220000))
+        && (!('firmaTexto' in sig) || (sig.firmaTexto is string && sig.firmaTexto.size() <= 120))
+      );
+    }
+
     function isValidProfile(data) {
       return data.keys().hasAll(['id', 'nombre', 'email', 'rol'])
-        && data.keys().hasOnly(['id', 'nombre', 'email', 'rol', 'created_at'])
+        && data.keys().hasOnly(['id', 'nombre', 'email', 'cargo', 'rol', 'firma_predeterminada', 'created_at'])
         && data.id is string && data.id.size() > 0 && data.id.size() <= 128
         && data.nombre is string && data.nombre.size() <= 120
         && data.email is string && data.email.size() > 0 && data.email.size() <= 160
+        && (!('cargo' in data) || (data.cargo is string && data.cargo.size() <= 120))
+        && (!('firma_predeterminada' in data) || isValidDefaultSignature(data.firma_predeterminada))
         && data.rol in ['admin', 'editor', 'lector'];
     }
 
@@ -59,14 +71,18 @@ service cloud.firestore {
           'cc', 'cc_descripcion', 'area', 'orden_compra', 'documento_referencia',
           'guia_remision', 'items', 'comentarios', 'fotos', 'pdfs', 'enlaces', 'firmas',
           'eliminada', 'eliminada_at', 'eliminada_por',
-          'creado_por_id', 'creado_por_email', 'created_at', 'updated_at'
+          'creado_por_id', 'creado_por_email', 'creado_por_nombre', 'creado_por_cargo',
+          'fecha_hora_emision', 'created_at', 'updated_at'
         ])
         && data.numero_registro is string && data.numero_registro.size() > 0 && data.numero_registro.size() <= 60
         && data.cliente is string && data.cliente.size() <= 120
         && data.items is list && data.items.size() <= 500
         && data.firmas is map
         && data.creado_por_id is string && data.creado_por_id.size() > 0 && data.creado_por_id.size() <= 128
-        && data.creado_por_email is string && data.creado_por_email.size() <= 160;
+        && data.creado_por_email is string && data.creado_por_email.size() <= 160
+        && (!('creado_por_nombre' in data) || (data.creado_por_nombre is string && data.creado_por_nombre.size() <= 120))
+        && (!('creado_por_cargo' in data) || (data.creado_por_cargo is string && data.creado_por_cargo.size() <= 120))
+        && (!('fecha_hora_emision' in data) || (data.fecha_hora_emision is string && data.fecha_hora_emision.size() <= 60));
     }
 
     // Perfiles y roles de usuario
@@ -116,6 +132,18 @@ service cloud.firestore {
         && request.resource.data.keys().hasAll(['adminUid', 'created_at'])
         && request.resource.data.keys().hasOnly(['adminUid', 'created_at'])
         && request.resource.data.adminUid == request.auth.uid;
+    }
+
+    // Configuración global (logo dinámico del acta, editable solo por administrador)
+    match /sistema/configuracion {
+      allow get: if isSignedIn();
+      allow create, update: if isAdmin()
+        && incoming().keys().hasOnly(['logoDataUrl', 'logoName', 'updated_at', 'updated_by'])
+        && (!('logoDataUrl' in incoming()) || (incoming().logoDataUrl is string && incoming().logoDataUrl.size() <= 350000))
+        && (!('logoName' in incoming()) || (incoming().logoName is string && incoming().logoName.size() <= 200))
+        && (!('updated_at' in incoming()) || (incoming().updated_at is string && incoming().updated_at.size() <= 60))
+        && (!('updated_by' in incoming()) || (incoming().updated_by is string && incoming().updated_by.size() <= 160));
+      allow delete: if isAdmin();
     }
 
     // Actas de Devolución de Materiales

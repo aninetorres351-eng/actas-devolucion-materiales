@@ -8,7 +8,9 @@
         "id": { "type": "string", "description": "UID de Firebase Auth o ID temporal pre-autorizado" },
         "nombre": { "type": "string", "maxLength": 120 },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "cargo": { "type": "string", "maxLength": 120 },
         "rol": { "type": "string", "enum": ["admin", "editor", "lector"] },
+        "firma_predeterminada": { "type": "object", "description": "Firma predeterminada del administrador" },
         "created_at": { "type": "string", "description": "Marca temporal de creación" }
       },
       "required": ["id", "nombre", "email", "rol"]
@@ -44,6 +46,9 @@
         "eliminada_por": { "type": "string" },
         "creado_por_id": { "type": "string", "maxLength": 128 },
         "creado_por_email": { "type": "string", "maxLength": 160 },
+        "creado_por_nombre": { "type": "string", "maxLength": 120 },
+        "creado_por_cargo": { "type": "string", "maxLength": 120 },
+        "fecha_hora_emision": { "type": "string", "maxLength": 60 },
         "created_at": { "type": "string" },
         "updated_at": { "type": "string" }
       },
@@ -65,9 +70,24 @@
         "creado_por_id": { "type": "string" }
       },
       "required": ["id", "actaId", "kind", "name", "type", "dataUrl"]
+    },
+    "SistemaConfiguracion": {
+      "title": "SistemaConfiguracion",
+      "description": "Configuración global del sistema (logo dinámico del acta en Base64).",
+      "type": "object",
+      "properties": {
+        "logoDataUrl": { "type": "string", "maxLength": 350000 },
+        "logoName": { "type": "string", "maxLength": 200 },
+        "updated_at": { "type": "string", "maxLength": 60 },
+        "updated_by": { "type": "string", "maxLength": 160 }
+      }
     }
   },
   "firestore": {
+    "/sistema/configuracion": {
+      "schema": { "$ref": "#/entities/SistemaConfiguracion" },
+      "description": "Logo corporativo dinámico visible en todas las actas y vistas previas."
+    },
     "/perfiles_usuarios/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Perfiles y roles de acceso para usuarios autenticados."

@@ -10,7 +10,10 @@ import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 
 function readViteEnv(value: string | undefined, fallback: string): string {
   const trimmed = value?.trim();
-  return trimmed ? trimmed : fallback;
+  if (!trimmed || trimmed === 'undefined' || trimmed === 'null') {
+    return fallback;
+  }
+  return trimmed;
 }
 
 export const firebaseConfig = {
@@ -18,14 +21,8 @@ export const firebaseConfig = {
     import.meta.env.VITE_FIREBASE_API_KEY,
     'AIzaSyB-KkxsDkXNwhCpL76j2p0gptLCSeuN5Y4'
   ),
-  authDomain: readViteEnv(
-    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-    'actas-devolucion-materiales.firebaseapp.com'
-  ),
-  projectId: readViteEnv(
-    import.meta.env.VITE_FIREBASE_PROJECT_ID,
-    'actas-devolucion-materiales'
-  ),
+  authDomain: 'actas-devolucion-materiales.firebaseapp.com',
+  projectId: 'actas-devolucion-materiales',
   storageBucket: readViteEnv(
     import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
     'actas-devolucion-materiales.firebasestorage.app'
@@ -44,6 +41,8 @@ export const firebaseConfig = {
   ),
 };
 
+export const GOOGLE_REDIRECT_PENDING_KEY = 'ltorres_google_redirect_pending';
+
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 
 export const auth = getAuth(app);
@@ -60,6 +59,8 @@ googleProvider.setCustomParameters({
 export const ACTAS_COLLECTION = 'actas_devolucion';
 export const ADJUNTOS_SUBCOLLECTION = 'adjuntos';
 export const PERFILES_COLLECTION = 'perfiles_usuarios';
+export const SISTEMA_COLLECTION = 'sistema';
+export const CONFIG_DOC_ID = 'configuracion';
 
 export enum OperationType {
   CREATE = 'create',

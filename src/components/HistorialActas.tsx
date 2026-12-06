@@ -11,12 +11,15 @@ import {
 import {
   Calendar,
   Check,
+  Clock,
   Download,
   ExternalLink,
+  Eye,
   FileText,
   Folder,
   FolderOpen,
   Image as ImageIcon,
+  Layers,
   Link2,
   Loader2,
   Paperclip,
@@ -35,9 +38,13 @@ import {
 import {
   type ActaDevolucion,
   type ActaPdf,
+  ADMIN_DEFAULT_CARGO,
+  ADMIN_DEFAULT_NAME,
   computeNextRegistroNumber,
   COST_CENTER_OPTIONS,
   type CostCenterKey,
+  findAlmacenSignerByName,
+  formatActaEmissionDateTime,
   getCostCenterOption,
   resolveCostCenterKey,
 } from '../types/acta';
@@ -47,11 +54,14 @@ import {
   triggerAttachmentDownload,
 } from '../lib/attachmentHelpers';
 import { ActaAttachmentsModal } from './ActaAttachmentsModal';
+import { ActaPdfPreviewModal } from './ActaPdfPreviewModal';
 
 interface HistorialActasProps {
   onOpenActa: (acta: ActaDevolucion) => void;
   canEdit: boolean;
   currentUserEmail?: string;
+  customLogoUrl?: string | null;
+  profilesByEmail?: Record<string, { nombre?: string; cargo?: string }>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -59,13 +69,15 @@ export function HistorialActas({
   onOpenActa,
   canEdit,
   currentUserEmail,
+  customLogoUrl,
+  profilesByEmail,
   onNotify,
 }: HistorialActasProps) {
   const [actas, setActas] = useState<ActaDevolucion[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [activeFolder, setActiveFolder] = useState<CostCenterKey>('4500.04');
+  const [activeFolder, setActiveFolder] = useState<CostCenterKey | 'ALL'>('ALL');
 
   const [filterRegistro, setFilterRegistro] = useState('');
   const [filterProyecto, setFilterProyecto] = useState('');
@@ -73,6 +85,7 @@ export function HistorialActas({
   const [filterCreador, setFilterCreador] = useState('');
 
   const [attachmentsActa, setAttachmentsActa] = useState<ActaDevolucion | null>(null);
+  const [previewActa, setPreviewActa] = useState<ActaDevolucion | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [busyPdfId, setBusyPdfId] = useState<string | null>(null);
@@ -155,6 +168,49 @@ export function HistorialActas({
     }
   };
 
+  const resolveCreatorDisplay = useCallback(
+    (row: ActaDevolucion): { nombre: string; cargo: string; combined: string; email: string } => {
+      const emailKey = (row.creado_por_email || '').trim().toLowerCase();
+      const matchedProfile = emailKey && profilesByEmail ? profilesByEmail[emailKey] : undefined;
+
+      let nombre =
+        (row.creado_por_nombre || '').trim() ||
+        (matchedProfile?.nombre || '').trim() ||
+        (row.firmas?.almacen?.nombre || '').trim();
+
+      let cargo =
+        (row.creado_por_cargo || '').trim() ||
+        (matchedProfile?.cargo || '').trim() ||
+        (row.firmas?.almacen?.cargo || '').trim();
+
+      if (!nombre && emailKey === 'ltorresvargas41@gmail.com') {
+        nombre = ADMIN_DEFAULT_NAME;
+      }
+
+      if (nombre && !cargo) {
+        const known = findAlmacenSignerByName(nombre);
+        if (known) {
+          cargo = known.cargo;
+        } else if (emailKey === 'ltorresvargas41@gmail.com') {
+          cargo = ADMIN_DEFAULT_CARGO;
+        }
+      }
+
+      const combined =
+        nombre && cargo
+          ? `${nombre} - ${cargo}`
+          : nombre || row.creado_por_email || 'Usuario';
+
+      return {
+        nombre,
+        cargo,
+        combined,
+        email: row.creado_por_email || '',
+      };
+    },
+    [profilesByEmail]
+  );
+
   const folderStats = useMemo(() => {
     return COST_CENTER_OPTIONS.map((opt) => {
       const items = actas.filter((item) => resolveCostCenterKey(item) === opt.key);
@@ -167,6 +223,7 @@ export function HistorialActas({
   }, [actas]);
 
   const folderActas = useMemo(() => {
+    if (activeFolder === 'ALL') return actas;
     return actas.filter((item) => resolveCostCenterKey(item) === activeFolder);
   }, [actas, activeFolder]);
 
@@ -177,18 +234,36 @@ export function HistorialActas({
         (item.numero_registro || '').toLowerCase().includes(filterRegistro.trim().toLowerCase());
       const matchProy =
         !filterProyecto.trim() ||
-        (item.proyecto || '').toLowerCase().includes(filterProyecto.trim().toLowerCase());
+        `${item.proyecto || ''} ${item.cliente || ''}`
+          .toLowerCase()
+          .includes(filterProyecto.trim().toLowerCase());
+      const emissionText = formatActaEmissionDateTime(item);
       const matchFecha =
         !filterFecha.trim() ||
-        (item.fecha || '').toLowerCase().includes(filterFecha.trim().toLowerCase());
+        `${item.fecha || ''} ${emissionText}`
+          .toLowerCase()
+          .includes(filterFecha.trim().toLowerCase());
+      const creator = resolveCreatorDisplay(item);
       const matchCreador =
         !filterCreador.trim() ||
-        (item.creado_por_email || '').toLowerCase().includes(filterCreador.trim().toLowerCase());
+        `${creator.combined} ${creator.email}`
+          .toLowerCase()
+          .includes(filterCreador.trim().toLowerCase());
       return matchReg && matchProy && matchFecha && matchCreador;
     });
-  }, [folderActas, filterRegistro, filterProyecto, filterFecha, filterCreador]);
+  }, [
+    folderActas,
+    filterRegistro,
+    filterProyecto,
+    filterFecha,
+    filterCreador,
+    resolveCreatorDisplay,
+  ]);
 
-  const activeFolderInfo = getCostCenterOption(activeFolder);
+  const activeFolderLabel =
+    activeFolder === 'ALL'
+      ? 'Todas las Actas Emitidas'
+      : getCostCenterOption(activeFolder).label;
   const hasFilters = Boolean(filterRegistro || filterProyecto || filterFecha || filterCreador);
 
   const clearFilters = () => {
@@ -250,10 +325,10 @@ export function HistorialActas({
       <div className="bg-[#003366] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold uppercase tracking-wide">
-            Historial Global de Actas de Devolución
+            Historial de Actas Emitidas
           </h2>
           <p className="text-xs text-[#EBF3FA]/85 mt-0.5">
-            Repositorio compartido en Cloud Firestore en tiempo real con documentos, fotografías comprimidas, PDFs y enlaces externos.
+            Registro global en tiempo real con fecha y hora de emisión, responsable creador, vista previa PDF y adjuntos.
           </p>
         </div>
 
@@ -268,8 +343,25 @@ export function HistorialActas({
         </button>
       </div>
 
-      {/* Carpetas independientes por Centro de Costo */}
-      <div className="bg-[#F4F7FA] border-b border-[#003366]/15 p-3 sm:p-4">
+      {/* Carpetas independientes por Centro de Costo + Todas */}
+      <div className="bg-[#F4F7FA] border-b border-[#003366]/15 p-3 sm:p-4 flex flex-col gap-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wide text-[#003366]">
+            Carpetas por Centro de Costo
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveFolder('ALL')}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-bold rounded border transition-colors cursor-pointer ${
+              activeFolder === 'ALL'
+                ? 'bg-[#003366] text-white border-[#003366]'
+                : 'bg-white text-[#003366] border-[#0066B3]/30 hover:bg-[#EBF3FA]'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            Todas las actas ({actas.length})
+          </button>
+        </div>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
           {folderStats.map((folder) => {
             const isActive = folder.key === activeFolder;
@@ -373,7 +465,7 @@ export function HistorialActas({
               type="text"
               value={filterCreador}
               onChange={(e) => setFilterCreador(e.target.value)}
-              placeholder="Filtrar por Creador (correo)..."
+              placeholder="Filtrar por Creador (nombre, cargo o correo)..."
               className="w-full pl-8 pr-3 py-2 text-xs bg-white border border-[#0066B3]/30 rounded focus:outline-none focus:border-[#003366]"
             />
           </div>
@@ -381,9 +473,11 @@ export function HistorialActas({
 
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#002244]">
           <span className="tabular-nums">
-            Carpeta <strong className="text-[#003366]">{activeFolderInfo.label}</strong>: mostrando{' '}
+            <strong className="text-[#003366]">{activeFolderLabel}</strong>: mostrando{' '}
             <strong>{filteredActas.length}</strong> de <strong>{folderActas.length}</strong> actas
-            <span className="text-slate-500"> ({actas.length} registradas en total)</span>
+            {activeFolder !== 'ALL' && (
+              <span className="text-slate-500"> ({actas.length} registradas en total)</span>
+            )}
           </span>
           {hasFilters && (
             <button
@@ -415,12 +509,12 @@ export function HistorialActas({
       ) : filteredActas.length === 0 ? (
         <div className="p-10 text-center text-xs text-slate-500">
           <p className="font-semibold text-[#003366] text-sm mb-1">
-            No se encontraron actas en {activeFolderInfo.label}
+            No se encontraron actas en {activeFolderLabel}
           </p>
           <p>
             {hasFilters
               ? 'Pruebe ajustando o limpiando los filtros de búsqueda.'
-              : 'Cuando guarde actas bajo este Centro de Costo aparecerán organizadas en esta carpeta.'}
+              : 'Cuando guarde actas emitidas aparecerán listadas aquí.'}
           </p>
         </div>
       ) : (
@@ -429,13 +523,13 @@ export function HistorialActas({
             <thead>
               <tr className="bg-[#F4F7FA] border-b border-[#003366]/20 text-[#003366] uppercase text-[10px] font-bold">
                 <th className="py-2.5 px-4">N° Registro</th>
-                <th className="py-2.5 px-3">Fecha</th>
+                <th className="py-2.5 px-3">Fecha y Hora de Emisión</th>
                 <th className="py-2.5 px-3">Proyecto / Cliente</th>
                 <th className="py-2.5 px-3">Almacén Destino / OC</th>
                 <th className="py-2.5 px-3 text-center">Ítems</th>
                 <th className="py-2.5 px-3 text-center">Sustentos</th>
                 <th className="py-2.5 px-3">PDFs Adjuntos</th>
-                <th className="py-2.5 px-3">Creado Por</th>
+                <th className="py-2.5 px-3">Generado Por</th>
                 <th className="py-2.5 px-4 text-right">Acciones</th>
               </tr>
             </thead>
@@ -444,6 +538,8 @@ export function HistorialActas({
                 const fotoCount = row.fotos?.length || 0;
                 const pdfCount = row.pdfs?.length || 0;
                 const linkCount = row.enlaces?.length || 0;
+                const emissionDateTime = formatActaEmissionDateTime(row);
+                const creator = resolveCreatorDisplay(row);
 
                 return (
                   <tr
@@ -453,8 +549,11 @@ export function HistorialActas({
                     <td className="py-3 px-4 font-mono font-bold text-[#B91C1C] tabular-nums whitespace-nowrap">
                       {row.numero_registro || 'S/N'}
                     </td>
-                    <td className="py-3 px-3 font-mono tabular-nums text-[#002244] whitespace-nowrap">
-                      {row.fecha || '-'}
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1 font-mono tabular-nums font-semibold text-[#002244] text-[11px]">
+                        <Clock className="w-3 h-3 text-[#0066B3] shrink-0" />
+                        <span>{emissionDateTime}</span>
+                      </div>
                     </td>
                     <td className="py-3 px-3 max-w-xs">
                       <p className="font-bold text-[#003366] truncate" title={row.proyecto}>
@@ -543,11 +642,31 @@ export function HistorialActas({
                         <span className="text-slate-400 text-[11px]">Sin PDFs</span>
                       )}
                     </td>
-                    <td className="py-3 px-3 text-[11px] text-slate-700">
-                      {row.creado_por_email || 'Usuario'}
+                    <td className="py-3 px-3 text-[11px] max-w-[230px]">
+                      <p
+                        className="font-semibold text-[#002244] truncate"
+                        title={creator.combined}
+                      >
+                        {creator.combined}
+                      </p>
+                      {creator.email && creator.email !== creator.combined && (
+                        <p className="text-[10px] text-slate-500 font-mono truncate" title={creator.email}>
+                          {creator.email}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewActa(row)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-[#003366] bg-white hover:bg-[#EBF3FA] border border-[#0066B3]/35 rounded transition-colors cursor-pointer"
+                          title="Abrir vista previa oficial PDF del acta"
+                        >
+                          <Eye className="w-3 h-3 text-[#0066B3]" />
+                          Vista Previa
+                        </button>
+
                         <button
                           type="button"
                           onClick={() => setAttachmentsActa(row)}
@@ -605,6 +724,15 @@ export function HistorialActas({
             </tbody>
           </table>
         </div>
+      )}
+
+      {previewActa && (
+        <ActaPdfPreviewModal
+          acta={previewActa}
+          customLogoUrl={customLogoUrl}
+          onClose={() => setPreviewActa(null)}
+          onNotify={onNotify}
+        />
       )}
 
       {attachmentsActa && (
