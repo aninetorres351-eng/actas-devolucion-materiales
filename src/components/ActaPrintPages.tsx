@@ -120,7 +120,6 @@ interface CompactPhotoGridConfig {
   colsClass: string;
   heightClass: string;
   gapClass: string;
-  captionClass: string;
   rowHeightClass: string;
 }
 
@@ -128,116 +127,95 @@ function getCompactPhotoGridConfig(photoCount: number): CompactPhotoGridConfig {
   if (photoCount <= 0) {
     return {
       colsClass: 'grid-cols-4',
-      heightClass: 'h-[104px]',
+      heightClass: 'h-[116px]',
       gapClass: 'gap-2',
-      captionClass: 'px-1.5 py-0.5 text-[7.5px]',
       rowHeightClass: 'h-[26px]',
     };
   }
-  if (photoCount === 1) {
+  if (photoCount <= 2) {
     return {
       colsClass: 'grid-cols-2',
-      heightClass: 'h-[108px]',
+      heightClass: 'h-[120px]',
       gapClass: 'gap-2',
-      captionClass: 'px-1.5 py-0.5 text-[7.5px]',
-      rowHeightClass: 'h-[23px]',
-    };
-  }
-  if (photoCount === 2) {
-    return {
-      colsClass: 'grid-cols-2',
-      heightClass: 'h-[108px]',
-      gapClass: 'gap-2',
-      captionClass: 'px-1.5 py-0.5 text-[7.5px]',
       rowHeightClass: 'h-[23px]',
     };
   }
   if (photoCount === 3) {
     return {
       colsClass: 'grid-cols-3',
-      heightClass: 'h-[104px]',
+      heightClass: 'h-[116px]',
       gapClass: 'gap-2',
-      captionClass: 'px-1.5 py-0.5 text-[7.5px]',
       rowHeightClass: 'h-[23px]',
     };
   }
   if (photoCount === 4) {
     return {
       colsClass: 'grid-cols-4',
-      heightClass: 'h-[100px]',
+      heightClass: 'h-[112px]',
       gapClass: 'gap-1.5',
-      captionClass: 'px-1.5 py-0.5 text-[7px]',
       rowHeightClass: 'h-[23px]',
     };
   }
   if (photoCount === 5) {
     return {
       colsClass: 'grid-cols-5',
-      heightClass: 'h-[94px]',
+      heightClass: 'h-[106px]',
       gapClass: 'gap-1.5',
-      captionClass: 'px-1 py-0.5 text-[7px]',
       rowHeightClass: 'h-[23px]',
     };
   }
   if (photoCount === 6) {
     return {
       colsClass: 'grid-cols-6',
-      heightClass: 'h-[88px]',
+      heightClass: 'h-[100px]',
       gapClass: 'gap-1.5',
-      captionClass: 'px-1 py-0.5 text-[6.5px]',
       rowHeightClass: 'h-[23px]',
     };
   }
   if (photoCount === 7) {
     return {
       colsClass: 'grid-cols-7',
-      heightClass: 'h-[84px]',
+      heightClass: 'h-[96px]',
       gapClass: 'gap-1.5',
-      captionClass: 'px-1 py-0.5 text-[6.5px]',
       rowHeightClass: 'h-[23px]',
     };
   }
   if (photoCount === 8) {
     return {
       colsClass: 'grid-cols-8',
-      heightClass: 'h-[78px]',
+      heightClass: 'h-[90px]',
       gapClass: 'gap-1',
-      captionClass: 'px-1 py-0.5 text-[6px]',
       rowHeightClass: 'h-[23px]',
     };
   }
   if (photoCount <= 10) {
     return {
       colsClass: 'grid-cols-5',
-      heightClass: 'h-[56px]',
+      heightClass: 'h-[66px]',
       gapClass: 'gap-1.5',
-      captionClass: 'px-1 py-0.5 text-[6.5px]',
       rowHeightClass: 'h-[20px]',
     };
   }
   if (photoCount <= 12) {
     return {
       colsClass: 'grid-cols-6',
-      heightClass: 'h-[54px]',
+      heightClass: 'h-[64px]',
       gapClass: 'gap-1',
-      captionClass: 'px-1 py-0.5 text-[6px]',
       rowHeightClass: 'h-[20px]',
     };
   }
   if (photoCount <= 14) {
     return {
       colsClass: 'grid-cols-7',
-      heightClass: 'h-[50px]',
+      heightClass: 'h-[60px]',
       gapClass: 'gap-1',
-      captionClass: 'px-1 py-0.5 text-[6px]',
       rowHeightClass: 'h-[20px]',
     };
   }
   return {
     colsClass: 'grid-cols-7',
-    heightClass: 'h-[40px]',
+    heightClass: 'h-[48px]',
     gapClass: 'gap-1',
-    captionClass: 'px-1 py-0.5 text-[5.5px]',
     rowHeightClass: 'h-[19px]',
   };
 }
@@ -703,43 +681,33 @@ export function ActaPrintPages({
                 </div>
                 <div className={`grid ${photoGrid.colsClass} ${photoGrid.gapClass}`}>
                   {pagePhotos.map(({ foto, globalIndex }) => (
-                    <figure
+                    <div
                       key={`${page.pageNumber}-${foto.id}`}
-                      className="print-photo-card print-break-avoid border border-[#003366]/60 bg-[#F8FBFE] rounded-xs overflow-hidden flex flex-col"
+                      className={`print-photo-card print-break-avoid ${photoGrid.heightClass} w-full border border-[#003366]/60 bg-white rounded-xs overflow-hidden flex items-center justify-center`}
                     >
-                      <div
-                        className={`${photoGrid.heightClass} w-full bg-white flex items-center justify-center overflow-hidden p-0.5`}
-                      >
-                        {foto.url ? (
-                          <SafePrintImage
-                            src={foto.url}
-                            alt={foto.name || `Foto ${globalIndex}`}
-                            className="w-full h-full object-contain"
-                            forPdfCapture={forPdfCapture}
-                            fallbackLabel="Foto no disponible"
-                            onSettled={onImageSettled}
-                          />
-                        ) : hydratingAttachments ? (
-                          <div className="flex flex-col items-center justify-center gap-0.5 text-[#0066B3]">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            <span className="text-[6.5px] font-semibold">Cargando...</span>
-                          </div>
-                        ) : (
-                          <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 bg-slate-100 text-slate-500 p-1 text-center">
-                            <ImageOff className="w-3.5 h-3.5 text-slate-400" />
-                            <span className="text-[6.5px] font-semibold leading-tight">
-                              Sin imagen
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                      <figcaption
-                        className={`${photoGrid.captionClass} bg-[#EBF3FA]/75 border-t border-[#003366]/20 font-semibold text-[#002244] truncate leading-tight`}
-                        title={foto.name}
-                      >
-                        {globalIndex}. {foto.name || `Evidencia ${globalIndex}`}
-                      </figcaption>
-                    </figure>
+                      {foto.url ? (
+                        <SafePrintImage
+                          src={foto.url}
+                          alt={foto.name || `Foto ${globalIndex}`}
+                          className="w-full h-full object-contain block"
+                          forPdfCapture={forPdfCapture}
+                          fallbackLabel="Foto no disponible"
+                          onSettled={onImageSettled}
+                        />
+                      ) : hydratingAttachments ? (
+                        <div className="flex flex-col items-center justify-center gap-0.5 text-[#0066B3]">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          <span className="text-[6.5px] font-semibold">Cargando...</span>
+                        </div>
+                      ) : (
+                        <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 bg-slate-100 text-slate-500 p-1 text-center">
+                          <ImageOff className="w-3.5 h-3.5 text-slate-400" />
+                          <span className="text-[6.5px] font-semibold leading-tight">
+                            Sin imagen
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   ))}
                 </div>
               </div>
