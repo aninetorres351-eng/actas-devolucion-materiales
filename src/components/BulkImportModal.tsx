@@ -79,7 +79,7 @@ function parseDelimitedText(text: string): string[][] {
     }
   }
 
-  return rows;
+  return rows.filter((cells) => cells.some((c) => c.trim() !== ''));
 }
 
 function looksLikeHeaderRow(row: string[]): boolean {
@@ -115,12 +115,19 @@ export function BulkImportModal({
 
   const parsedItems = useMemo(() => {
     if (rawRows.length === 0) return [];
-    const dataRows = skipHeader ? rawRows.slice(1) : rawRows;
+    const nonEmptyRows = rawRows.filter((cols) =>
+      cols.some((c) => String(c ?? '').trim() !== '')
+    );
+    if (nonEmptyRows.length === 0) return [];
+
+    const dataRows = skipHeader ? nonEmptyRows.slice(1) : nonEmptyRows;
+    const offset = hasLeadingItemCol ? 1 : 0;
 
     return dataRows
-      .filter((cols) => cols.some((c) => String(c ?? '').trim() !== ''))
+      .filter((cols) =>
+        cols.slice(offset).some((c) => String(c ?? '').trim() !== '')
+      )
       .map((cols) => {
-        const offset = hasLeadingItemCol ? 1 : 0;
         const get = (idx: number) => String(cols[idx + offset] ?? '').trim();
 
         return {
@@ -146,9 +153,7 @@ export function BulkImportModal({
     setParseError(null);
     setRawText(value);
     const rows = parseDelimitedText(value);
-    if (rows.length > 0 && looksLikeHeaderRow(rows[0])) {
-      setSkipHeader(true);
-    }
+    setSkipHeader(rows.length > 0 && looksLikeHeaderRow(rows[0]));
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -170,9 +175,11 @@ export function BulkImportModal({
         blankrows: false,
       });
 
-      const stringRows = matrix.map((row) =>
-        Array.isArray(row) ? row.map((cell) => String(cell ?? '').trim()) : []
-      );
+      const stringRows = matrix
+        .map((row) =>
+          Array.isArray(row) ? row.map((cell) => String(cell ?? '').trim()) : []
+        )
+        .filter((row) => row.some((cell) => cell !== ''));
 
       if (stringRows.length === 0) {
         throw new Error('El archivo no contiene filas con datos.');
@@ -181,9 +188,7 @@ export function BulkImportModal({
       setUploadedRows(stringRows);
       setUploadedFileName(file.name);
       setRawText('');
-      if (looksLikeHeaderRow(stringRows[0])) {
-        setSkipHeader(true);
-      }
+      setSkipHeader(looksLikeHeaderRow(stringRows[0]));
     } catch (err: unknown) {
       setParseError(
         err instanceof Error ? err.message : 'No se pudo leer el archivo Excel/CSV.'

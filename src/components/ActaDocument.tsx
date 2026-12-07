@@ -51,7 +51,7 @@ import { exportActaPagesToPdf, waitForNextPaint } from '../lib/pdfExport';
 import { PluspetrolLogo, SepconLogo } from './CorporateLogos';
 import { SignatureBlock } from './SignaturePad';
 import { BulkImportModal } from './BulkImportModal';
-import { ActaPrintPages, buildPaginatedPages } from './ActaPrintPages';
+import { ActaPrintPages, buildPaginatedPages, isItemPopulated } from './ActaPrintPages';
 import { ActaPdfPreviewModal } from './ActaPdfPreviewModal';
 
 interface ActaDocumentProps {
@@ -195,7 +195,9 @@ export function ActaDocument({
     mode: 'append' | 'replace'
   ) => {
     if (readOnly) return;
-    const baseItems = mode === 'replace' ? [] : acta.items;
+    // Eliminar filas vacías existentes para insertar desde la primera fila disponible sin espacios en blanco arriba ni abajo
+    const baseItems =
+      mode === 'replace' ? [] : acta.items.filter((row) => isItemPopulated(row));
     const combined: ActaItem[] = [
       ...baseItems,
       ...importedRows.map((row) => ({
@@ -1026,7 +1028,19 @@ export function ActaDocument({
                   </tr>
                 </thead>
                 <tbody>
-                  {acta.items.map((row, idx) => (
+                  {acta.items.length === 0 ? (
+                    <tr className="border-t border-[#003366]/15 bg-[#F8FBFE]/70">
+                      <td
+                        colSpan={readOnly ? 13 : 14}
+                        className="py-7 px-4 text-center text-xs text-slate-500"
+                      >
+                        {readOnly
+                          ? 'Esta acta no tiene materiales registrados.'
+                          : 'Tabla vacía (0 filas). Usa "+ Agregar Fila", "+ Agregar 5 filas" o "Carga Masiva (Pegar desde Excel / CSV)" para añadir materiales.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    acta.items.map((row, idx) => (
                     <tr
                       key={row.id}
                       className={`border-t border-[#003366]/15 ${
@@ -1172,8 +1186,7 @@ export function ActaDocument({
                           <button
                             type="button"
                             onClick={() => handleRemoveRow(row.id)}
-                            disabled={acta.items.length <= 1}
-                            className="p-1 text-slate-400 hover:text-red-700 disabled:opacity-30 cursor-pointer"
+                            className="p-1 text-slate-400 hover:text-red-700 cursor-pointer"
                             title="Eliminar fila"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1181,7 +1194,8 @@ export function ActaDocument({
                         </td>
                       )}
                     </tr>
-                  ))}
+                    ))
+                  )}
                 </tbody>
               </table>
 

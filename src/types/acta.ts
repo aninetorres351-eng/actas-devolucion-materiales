@@ -324,11 +324,7 @@ export function createDefaultActa(
     orden_compra: '3100144103',
     documento_referencia: 'Guía de Remisión',
     guia_remision: '',
-    items: [
-      createEmptyItem(1),
-      createEmptyItem(2),
-      createEmptyItem(3),
-    ],
+    items: [],
     comentarios: '',
     fotos: [],
     pdfs: [],
