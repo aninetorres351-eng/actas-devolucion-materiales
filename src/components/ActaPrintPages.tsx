@@ -533,11 +533,11 @@ export function ActaPrintPages({
               </div>
 
               <div className="col-span-3 flex items-center gap-1.5 min-w-0">
-                <span className="font-extrabold text-[#003366] text-[8.5px] uppercase shrink-0">
-                  {acta.documento_referencia}
+                <span className="font-extrabold text-[#003366] text-[8.5px] leading-tight uppercase shrink-0">
+                  {acta.documento_referencia || 'GUÍA DE REMISIÓN'}
                 </span>
-                <span className="text-[8.5px] font-semibold truncate">
-                  Guía de Remisión: <strong className="font-mono tabular-nums">{acta.guia_remision}</strong>
+                <span className="font-bold font-mono tabular-nums truncate">
+                  {acta.guia_remision}
                 </span>
               </div>
             </div>

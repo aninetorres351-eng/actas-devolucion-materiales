@@ -965,7 +965,7 @@ export function ActaDocument({
                 />
               </div>
 
-              <div className="col-span-3 flex items-center gap-1.5">
+              <div className="col-span-3 flex items-center gap-1.5 min-w-0">
                 <input
                   type="text"
                   readOnly={readOnly}
@@ -973,22 +973,17 @@ export function ActaDocument({
                   onChange={(e) =>
                     updateField('documento_referencia', e.target.value.toUpperCase())
                   }
-                  className="w-28 font-extrabold text-[#003366] text-[9px] uppercase bg-transparent focus:outline-none shrink-0"
+                  className="w-24 font-extrabold text-[#003366] text-[9px] leading-tight uppercase bg-transparent focus:outline-none shrink-0"
                   title="Tipo de documento de referencia"
                 />
-                <div className="flex items-center gap-1 flex-1 min-w-0">
-                  <span className="font-semibold text-[9px] text-[#002244] shrink-0">
-                    Guía de Remisión:
-                  </span>
-                  <input
-                    type="text"
-                    readOnly={readOnly}
-                    value={acta.guia_remision}
-                    onChange={(e) => updateField('guia_remision', e.target.value.toUpperCase())}
-                    placeholder="T001-00034201"
-                    className="w-full font-bold font-mono tabular-nums text-[#002244] bg-white/70 px-1.5 py-0.5 rounded-xs border border-[#0066B3]/25 focus:border-[#003366] focus:outline-none"
-                  />
-                </div>
+                <input
+                  type="text"
+                  readOnly={readOnly}
+                  value={acta.guia_remision}
+                  onChange={(e) => updateField('guia_remision', e.target.value.toUpperCase())}
+                  placeholder="T001-00034201"
+                  className="w-full min-w-0 font-bold font-mono tabular-nums text-[#002244] text-center bg-white/70 px-1.5 py-0.5 rounded-xs border border-[#0066B3]/25 focus:border-[#003366] focus:outline-none"
+                />
               </div>
             </div>
 
