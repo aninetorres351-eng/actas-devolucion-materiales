@@ -68,7 +68,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'codigo_formato', 'fecha_formato', 'cliente', 'proyecto', 'proveedor',
           'fecha', 'documento_devolucion', 'numero_registro', 'almacen_destino',
-          'cc', 'cc_descripcion', 'area', 'orden_compra', 'documento_referencia',
+          'cc_key', 'cc', 'cc_descripcion', 'area', 'orden_compra', 'documento_referencia',
           'guia_remision', 'items', 'comentarios', 'fotos', 'pdfs', 'enlaces', 'firmas',
           'eliminada', 'eliminada_at', 'eliminada_por',
           'creado_por_id', 'creado_por_email', 'creado_por_nombre', 'creado_por_cargo',
@@ -76,6 +76,7 @@ service cloud.firestore {
         ])
         && data.numero_registro is string && data.numero_registro.size() > 0 && data.numero_registro.size() <= 60
         && data.cliente is string && data.cliente.size() <= 120
+        && (!('cc_key' in data) || data.cc_key in ['4500.04', '4500-FG', '4500-IEC', 'OTROS'])
         && data.items is list && data.items.size() <= 500
         && data.firmas is map
         && data.creado_por_id is string && data.creado_por_id.size() > 0 && data.creado_por_id.size() <= 128

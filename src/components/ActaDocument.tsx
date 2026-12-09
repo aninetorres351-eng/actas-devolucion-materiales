@@ -141,6 +141,8 @@ export function ActaDocument({
     onChange({ ...acta, [key]: value });
   };
 
+  const isCustomCostCenter = selectedCostCenterKey === 'OTROS';
+
   const handleCostCenterChange = (nextKey: CostCenterKey) => {
     if (readOnly) return;
     const opt = getCostCenterOption(nextKey);
@@ -154,8 +156,28 @@ export function ActaDocument({
       onCostCenterAutoNumber?.();
     }
 
+    if (nextKey === 'OTROS') {
+      const wasPresetProject = COST_CENTER_OPTIONS.some(
+        (preset) => preset.key !== 'OTROS' && preset.proyecto === acta.proyecto
+      );
+      const wasPresetCc = COST_CENTER_OPTIONS.some(
+        (preset) => preset.key !== 'OTROS' && preset.cc === acta.cc
+      );
+
+      onChange({
+        ...acta,
+        cc_key: 'OTROS',
+        cc: wasPresetCc ? '' : acta.cc,
+        cc_descripcion: wasPresetProject ? '' : acta.cc_descripcion,
+        proyecto: wasPresetProject ? '' : acta.proyecto,
+        numero_registro: nextRegistro,
+      });
+      return;
+    }
+
     onChange({
       ...acta,
+      cc_key: opt.key,
       cc: opt.cc,
       cc_descripcion: opt.proyecto,
       proyecto: opt.proyecto,
@@ -803,9 +825,29 @@ export function ActaDocument({
                       type="text"
                       readOnly={readOnly}
                       value={acta.proyecto}
-                      onChange={(e) => updateField('proyecto', e.target.value.toUpperCase())}
-                      placeholder="NOMBRE DEL PROYECTO"
-                      className="w-full font-bold text-[#002244] uppercase text-center bg-transparent border-b border-transparent hover:border-[#0066B3]/35 focus:border-[#003366] focus:outline-none px-1 py-0.5"
+                      onChange={(e) => {
+                        const nextProyecto = e.target.value.toUpperCase();
+                        if (isCustomCostCenter) {
+                          onChange({
+                            ...acta,
+                            cc_key: 'OTROS',
+                            proyecto: nextProyecto,
+                            cc_descripcion: nextProyecto,
+                          });
+                        } else {
+                          updateField('proyecto', nextProyecto);
+                        }
+                      }}
+                      placeholder={
+                        isCustomCostCenter
+                          ? 'ESCRIBA LIBREMENTE EL NOMBRE DEL PROYECTO...'
+                          : 'NOMBRE DEL PROYECTO'
+                      }
+                      className={`w-full font-bold text-[#002244] uppercase text-center focus:outline-none px-1.5 py-0.5 ${
+                        isCustomCostCenter && !readOnly
+                          ? 'bg-purple-50/70 border border-purple-400/70 rounded-xs focus:border-purple-700'
+                          : 'bg-transparent border-b border-transparent hover:border-[#0066B3]/35 focus:border-[#003366]'
+                      }`}
                     />
                   </div>
                 </div>
@@ -924,19 +966,38 @@ export function ActaDocument({
                 >
                   CC
                 </label>
-                <select
-                  id="acta-cc-select"
-                  disabled={readOnly}
-                  value={selectedCostCenterKey}
-                  onChange={(e) => handleCostCenterChange(e.target.value as CostCenterKey)}
-                  className="flex-1 min-w-0 font-bold text-[#002244] bg-white/90 px-2 py-1 rounded-xs border border-[#0066B3]/35 focus:border-[#003366] focus:outline-none text-[9.5px] cursor-pointer disabled:opacity-80 disabled:cursor-default truncate"
-                >
-                  {COST_CENTER_OPTIONS.map((opt) => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex-1 min-w-0 flex flex-col gap-1">
+                  <select
+                    id="acta-cc-select"
+                    disabled={readOnly}
+                    value={selectedCostCenterKey}
+                    onChange={(e) => handleCostCenterChange(e.target.value as CostCenterKey)}
+                    className="w-full min-w-0 font-bold text-[#002244] bg-white/90 px-2 py-1 rounded-xs border border-[#0066B3]/35 focus:border-[#003366] focus:outline-none text-[9.5px] cursor-pointer disabled:opacity-80 disabled:cursor-default truncate"
+                  >
+                    {COST_CENTER_OPTIONS.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  {isCustomCostCenter && (
+                    <input
+                      type="text"
+                      readOnly={readOnly}
+                      value={acta.cc}
+                      onChange={(e) =>
+                        onChange({
+                          ...acta,
+                          cc_key: 'OTROS',
+                          cc: e.target.value.toUpperCase(),
+                        })
+                      }
+                      placeholder="Escriba C.C. manual (ej. 4500.10 o SIN C.C.)"
+                      className="w-full min-w-0 font-bold font-mono text-[#002244] uppercase bg-white px-2 py-0.5 rounded-xs border border-purple-400 focus:border-purple-700 focus:outline-none text-[9.5px]"
+                      title="Centro de Costo manual para Otros Proyectos / Sin C.C."
+                    />
+                  )}
+                </div>
               </div>
 
               <div className="col-span-2 flex items-center gap-1.5">

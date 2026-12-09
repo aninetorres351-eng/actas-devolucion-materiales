@@ -992,9 +992,11 @@ function MainApp() {
           ? formatDateTimeAmPm(new Date(acta.created_at))
           : nowDateTime);
 
+      const resolvedCcKey = acta.cc_key || resolveCostCenterKey(acta);
       const payload: ActaDevolucion = stripUndefined({
         ...acta,
         id: actaId,
+        cc_key: resolvedCcKey,
         numero_registro: preservedRegistro,
         firmas: stampedFirmas,
         fotos: cleanedMedia.fotos,
@@ -1017,6 +1019,7 @@ function MainApp() {
 
       const buildLegacyPayload = (): Record<string, unknown> => {
         const clone = { ...(payload as unknown as Record<string, unknown>) };
+        delete clone.cc_key;
         delete clone.creado_por_nombre;
         delete clone.creado_por_cargo;
         delete clone.fecha_hora_emision;
@@ -1130,6 +1133,7 @@ function MainApp() {
 
   const cloneActaForForm = (selected: ActaDevolucion): ActaDevolucion => ({
     ...selected,
+    cc_key: resolveCostCenterKey(selected),
     items: (selected.items || []).map((row, idx) => ({
       ...row,
       id: row.id || crypto.randomUUID(),

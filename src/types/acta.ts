@@ -123,6 +123,7 @@ export interface ActaDevolucion {
   documento_devolucion: string;
   numero_registro: string;
   almacen_destino: string;
+  cc_key?: CostCenterKey;
   cc: string;
   cc_descripcion: string;
   area: string;
@@ -222,13 +223,14 @@ export function formatActaEmissionDateTime(acta: Pick<ActaDevolucion, 'fecha_hor
   return acta.fecha || '-';
 }
 
-export type CostCenterKey = '4500.04' | '4500-FG' | '4500-IEC';
+export type CostCenterKey = '4500.04' | '4500-FG' | '4500-IEC' | 'OTROS';
 
 export interface CostCenterOption {
   key: CostCenterKey;
   cc: string;
   proyecto: string;
   label: string;
+  folderTitle: string;
 }
 
 export const COST_CENTER_OPTIONS: CostCenterOption[] = [
@@ -237,18 +239,28 @@ export const COST_CENTER_OPTIONS: CostCenterOption[] = [
     cc: '4500.04',
     proyecto: 'TRABAJOS INTERCONEXION B58',
     label: '4500.04 - Trabajos Interconexion B58',
+    folderTitle: 'TRABAJOS INTERCONEXION B58',
   },
   {
     key: '4500-FG',
     cc: '4500',
     proyecto: 'EPC MALVINAS F&G DETECTION SYSTEM',
     label: '4500 - EPC MALVINAS F&G DETECTION SYSTEM',
+    folderTitle: 'EPC MALVINAS F&G DETECTION SYSTEM',
   },
   {
     key: '4500-IEC',
     cc: '4500',
     proyecto: 'EPC MALVINAS IMPLEMENTACION IEC61511',
     label: '4500 - EPC MALVINAS IMPLEMENTACION IEC61511',
+    folderTitle: 'EPC MALVINAS IMPLEMENTACION IEC61511',
+  },
+  {
+    key: 'OTROS',
+    cc: '',
+    proyecto: '',
+    label: 'OTROS PROYECTOS / SIN C.C.',
+    folderTitle: 'OTROS PROYECTOS / SIN C.C.',
   },
 ];
 
@@ -262,10 +274,20 @@ export function getCostCenterOption(key: CostCenterKey): CostCenterOption {
 }
 
 export function resolveCostCenterKey(fields: {
+  cc_key?: CostCenterKey | string;
   cc?: string;
   cc_descripcion?: string;
   proyecto?: string;
 }): CostCenterKey {
+  if (
+    fields.cc_key === '4500.04' ||
+    fields.cc_key === '4500-FG' ||
+    fields.cc_key === '4500-IEC' ||
+    fields.cc_key === 'OTROS'
+  ) {
+    return fields.cc_key;
+  }
+
   const cc = (fields.cc || '').trim().toUpperCase();
   const desc = `${fields.proyecto || ''} ${fields.cc_descripcion || ''}`.toUpperCase();
 
@@ -278,7 +300,7 @@ export function resolveCostCenterKey(fields: {
   if (cc === '4500.04' || desc.includes('B58') || desc.includes('INTERCONEXION')) {
     return '4500.04';
   }
-  return '4500.04';
+  return 'OTROS';
 }
 
 export function computeNextRegistroNumber(
@@ -318,6 +340,7 @@ export function createDefaultActa(
     documento_devolucion: '1/1',
     numero_registro: defaultRegistro,
     almacen_destino: ALMACEN_DESTINO_OPTIONS[0],
+    cc_key: ccOpt.key,
     cc: ccOpt.cc,
     cc_descripcion: ccOpt.proyecto,
     area: 'E&I',

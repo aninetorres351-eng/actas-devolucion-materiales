@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Camera, ImageOff, Loader2 } from 'lucide-react';
-import type { ActaDevolucion, ActaFoto, ActaItem, SignatureData } from '../types/acta';
+import { type ActaDevolucion, type ActaFoto, type ActaItem, resolveCostCenterKey, type SignatureData } from '../types/acta';
 import { PluspetrolLogo, SepconLogo } from './CorporateLogos';
 
 interface ActaPrintPagesProps {
@@ -514,9 +514,14 @@ export function ActaPrintPages({
             <div className="bg-[#EBF3FA] border-y-2 border-[#0066B3] text-[#002244] px-2.5 py-1.5 my-1 grid grid-cols-12 gap-2 items-center text-[9.5px]">
               <div className="col-span-4 flex items-center gap-1.5 min-w-0">
                 <span className="font-extrabold text-[#003366] shrink-0">CC</span>
-                <span className="font-bold font-mono tabular-nums shrink-0">{acta.cc}</span>
+                <span className="font-bold font-mono tabular-nums shrink-0">
+                  {acta.cc || (resolveCostCenterKey(acta) === 'OTROS' ? 'SIN C.C.' : '')}
+                </span>
                 <span className="font-bold text-[#0066B3] text-[8.5px] uppercase truncate">
-                  {acta.cc_descripcion}
+                  {acta.cc_descripcion ||
+                    (resolveCostCenterKey(acta) === 'OTROS'
+                      ? acta.proyecto || 'OTROS PROYECTOS / SIN C.C.'
+                      : '')}
                 </span>
               </div>
 

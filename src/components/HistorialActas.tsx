@@ -166,6 +166,30 @@ const FOLDER_THEMES_BY_KEY: Record<CostCenterKey, FolderColorTheme> = {
     rowTag: 'bg-amber-50 text-amber-900 border border-amber-200',
     rowDot: 'bg-amber-500',
   },
+  OTROS: {
+    shortBadge: 'SIN C.C. / OTROS',
+    cardIdle:
+      'bg-purple-50/85 hover:bg-purple-100/75 text-purple-950 border-purple-200 border-l-4 border-l-purple-600 shadow-[0_1px_2px_rgba(88,28,135,0.06)]',
+    cardActive:
+      'bg-purple-700 text-white border-purple-700 border-l-4 border-l-purple-300 shadow-md ring-2 ring-purple-500/30',
+    iconBoxIdle: 'bg-purple-100 text-purple-700 border border-purple-200/80',
+    iconBoxActive: 'bg-white/15 text-purple-100 border border-white/25',
+    codeTagIdle: 'bg-purple-600 text-white',
+    codeTagActive: 'bg-white/20 text-white',
+    statusIdleWithItems: 'bg-purple-100 text-purple-800 border border-purple-200',
+    statusIdleEmpty: 'bg-white/80 text-purple-500 border border-purple-200/70',
+    statusActive: 'bg-purple-900/50 text-purple-100 border border-purple-300/40',
+    titleIdle: 'text-purple-950',
+    metaIdle: 'text-purple-900/75',
+    metaActive: 'text-purple-100',
+    countBoxIdle: 'bg-white/85 border border-purple-200/90',
+    countBoxActive: 'bg-purple-900/45 border border-white/20',
+    countNumIdle: 'text-purple-700',
+    countUnitIdle: 'text-purple-600/80',
+    countUnitActive: 'text-purple-100',
+    rowTag: 'bg-purple-50 text-purple-800 border border-purple-200',
+    rowDot: 'bg-purple-600',
+  },
 };
 
 const FALLBACK_FOLDER_THEMES: FolderColorTheme[] = [
@@ -519,6 +543,7 @@ export function HistorialActas({
               <span className="w-2 h-2 rounded-xs bg-indigo-600" />
               <span className="w-2 h-2 rounded-xs bg-emerald-600" />
               <span className="w-2 h-2 rounded-xs bg-amber-500" />
+              <span className="w-2 h-2 rounded-xs bg-purple-600" />
             </span>
           </div>
           <button
@@ -544,7 +569,7 @@ export function HistorialActas({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
           {folderStats.map((folder, index) => {
             const isActive = folder.key === activeFolder;
             const theme = getFolderTheme(folder.key, index);
@@ -604,7 +629,7 @@ export function HistorialActas({
                       }`}
                       title={folder.label}
                     >
-                      {folder.proyecto}
+                      {folder.folderTitle}
                     </div>
 
                     <div
@@ -766,6 +791,12 @@ export function HistorialActas({
 
                 const rowCcKey = resolveCostCenterKey(row);
                 const rowTheme = getFolderTheme(rowCcKey);
+                const rowCcBadge =
+                  rowCcKey === 'OTROS'
+                    ? row.cc?.trim()
+                      ? `OTROS · ${row.cc.trim()}`
+                      : 'SIN C.C.'
+                    : rowTheme.shortBadge;
 
                 return (
                   <tr
@@ -790,7 +821,7 @@ export function HistorialActas({
                           className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-bold font-mono tabular-nums ${rowTheme.rowTag}`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full ${rowTheme.rowDot}`} />
-                          {rowTheme.shortBadge}
+                          {rowCcBadge}
                         </span>
                         <span className="truncate">
                           {row.cliente} {row.area ? `· ${row.area}` : ''}
