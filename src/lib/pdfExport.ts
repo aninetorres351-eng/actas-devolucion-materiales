@@ -1,4 +1,4 @@
-import html2canvas from 'html2canvas-pro';
+import html2pdf from 'html2pdf.js';
 import { jsPDF } from 'jspdf';
 import { PDFDocument } from 'pdf-lib';
 import type { ActaPdf } from '../types/acta';
@@ -154,14 +154,115 @@ async function waitForFontsReady(doc: Document, timeoutMs = 2500): Promise<void>
   ]);
 }
 
+const UNSUPPORTED_COLOR_FN_RE = /(?:oklch|oklab|color-mix|lab|lch|color)\(/gi;
+const HAS_UNSUPPORTED_COLOR_RE = /(?:oklch|oklab|color-mix|lab|lch|color)\(/i;
+
+let colorResolverCtx: CanvasRenderingContext2D | null = null;
+const resolvedColorCache = new Map<string, string>();
+
+function getColorResolverContext(): CanvasRenderingContext2D | null {
+  if (colorResolverCtx) return colorResolverCtx;
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas');
+  c.width = 1;
+  c.height = 1;
+  colorResolverCtx = c.getContext('2d', { willReadFrequently: true });
+  return colorResolverCtx;
+}
+
 /**
- * Recopila todas las reglas CSS activas del documento actual (etiquetas <style>,
- * <link rel="stylesheet"> del mismo origen y adoptedStyleSheets) para
- * garantizar que el iframe clonado de html2canvas aplique el 100% de Tailwind CSS.
+ * Convierte funciones de color modernas (`oklch`, `oklab`, `color-mix`, `color(...)`, etc.)
+ * a formato `rgba(r, g, b, a)` compatible con `html2canvas` dentro de `html2pdf.js`.
  */
+function resolveCssColorToRgba(expr: string, rootStyles?: CSSStyleDeclaration | null): string {
+  const trimmed = expr.trim();
+  const cached = resolvedColorCache.get(trimmed);
+  if (cached) return cached;
+
+  let expanded = trimmed;
+  if (expanded.includes('var(') && rootStyles) {
+    expanded = expanded.replace(/var\(\s*(--[a-zA-Z0-9_-]+)\s*(?:,\s*([^)]+))?\)/g, (_m, varName, fallback) => {
+      const val = rootStyles.getPropertyValue(varName).trim();
+      return val || (fallback ? fallback.trim() : 'transparent');
+    });
+  }
+
+  if (expanded.includes('var(')) {
+    return trimmed;
+  }
+
+  const ctx = getColorResolverContext();
+  if (!ctx) return trimmed;
+
+  try {
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && !CSS.supports('color', expanded)) {
+      return trimmed;
+    }
+    ctx.clearRect(0, 0, 1, 1);
+    ctx.fillStyle = expanded;
+    ctx.fillRect(0, 0, 1, 1);
+    const data = ctx.getImageData(0, 0, 1, 1).data;
+    const alpha = Number((data[3] / 255).toFixed(4));
+    const rgba = alpha === 1 ? `rgb(${data[0]}, ${data[1]}, ${data[2]})` : `rgba(${data[0]}, ${data[1]}, ${data[2]}, ${alpha})`;
+    resolvedColorCache.set(trimmed, rgba);
+    return rgba;
+  } catch {
+    return trimmed;
+  }
+}
+
+/**
+ * Reemplaza expresiones con paréntesis balanceados de funciones de color no soportadas por html2canvas.
+ */
+function replaceUnsupportedColorFunctions(
+  input: string,
+  rootStyles?: CSSStyleDeclaration | null
+): string {
+  if (!input || !HAS_UNSUPPORTED_COLOR_RE.test(input)) return input;
+
+  let out = '';
+  let idx = 0;
+  UNSUPPORTED_COLOR_FN_RE.lastIndex = 0;
+
+  while (idx < input.length) {
+    UNSUPPORTED_COLOR_FN_RE.lastIndex = idx;
+    const match = UNSUPPORTED_COLOR_FN_RE.exec(input);
+    if (!match) {
+      out += input.slice(idx);
+      break;
+    }
+
+    const start = match.index;
+    const prevChar = start > 0 ? input[start - 1] : '';
+    if (/[a-zA-Z0-9_-]/.test(prevChar)) {
+      out += input.slice(idx, start + match[0].length);
+      idx = start + match[0].length;
+      continue;
+    }
+
+    out += input.slice(idx, start);
+
+    let depth = 1;
+    let cursor = start + match[0].length;
+    while (cursor < input.length && depth > 0) {
+      const ch = input[cursor];
+      if (ch === '(') depth += 1;
+      else if (ch === ')') depth -= 1;
+      cursor += 1;
+    }
+
+    const fullExpr = input.slice(start, cursor);
+    out += resolveCssColorToRgba(fullExpr, rootStyles);
+    idx = cursor;
+  }
+
+  return out;
+}
+
 async function collectDocumentCssText(doc: Document): Promise<string> {
   const chunks: string[] = [];
   const baseUri = doc.baseURI || window.location.href;
+  const rootStyles = doc.defaultView?.getComputedStyle(doc.documentElement) ?? null;
 
   for (const sheet of Array.from(doc.styleSheets)) {
     try {
@@ -172,12 +273,12 @@ async function collectDocumentCssText(doc: Document): Promise<string> {
           sheetCss += rules[i].cssText + '\n';
         }
         if (sheetCss.trim()) {
-          chunks.push(sheetCss);
+          chunks.push(replaceUnsupportedColorFunctions(sheetCss, rootStyles));
           continue;
         }
       }
     } catch {
-      // SecurityError en hojas externas o bloqueadas: intentamos fetch si es mismo origen
+      // Hojas con SecurityError: intentamos fetch si es mismo origen
     }
 
     if (sheet.href && isSameOriginUrl(sheet.href, baseUri)) {
@@ -185,7 +286,9 @@ async function collectDocumentCssText(doc: Document): Promise<string> {
         const res = await fetch(sheet.href, { credentials: 'same-origin' });
         if (res.ok) {
           const text = await res.text();
-          if (text.trim()) chunks.push(text);
+          if (text.trim()) {
+            chunks.push(replaceUnsupportedColorFunctions(text, rootStyles));
+          }
         }
       } catch {
         // Ignorar errores de red individuales
@@ -203,7 +306,9 @@ async function collectDocumentCssText(doc: Document): Promise<string> {
           for (let i = 0; i < rules.length; i++) {
             sheetCss += rules[i].cssText + '\n';
           }
-          if (sheetCss.trim()) chunks.push(sheetCss);
+          if (sheetCss.trim()) {
+            chunks.push(replaceUnsupportedColorFunctions(sheetCss, rootStyles));
+          }
         }
       } catch {
         // Ignorar hojas inaccesibles
@@ -214,26 +319,58 @@ async function collectDocumentCssText(doc: Document): Promise<string> {
   chunks.push(`
     @page {
       size: A4 landscape;
-      margin: 7mm 8mm;
-    }
-    html, body {
-      margin: 0 !important;
-      padding: 0 !important;
-      background: #ffffff !important;
-      -webkit-print-color-adjust: exact !important;
-      print-color-adjust: exact !important;
+      margin: 10mm;
     }
   `);
 
   return chunks.join('\n');
 }
 
-/**
- * Respaldo de seguridad: si en algún navegador las hojas clonadas no resolvieran
- * `display: flex` en `.print-page`, copia los estilos computados del árbol vivo.
- */
-function copyComputedStyleFallback(sourceRoot: HTMLElement, targetRoot: HTMLElement): void {
+const COLOR_STYLE_PROPS: Array<{ css: string; prop: keyof CSSStyleDeclaration }> = [
+  { css: 'color', prop: 'color' },
+  { css: 'background-color', prop: 'backgroundColor' },
+  { css: 'border-top-color', prop: 'borderTopColor' },
+  { css: 'border-right-color', prop: 'borderRightColor' },
+  { css: 'border-bottom-color', prop: 'borderBottomColor' },
+  { css: 'border-left-color', prop: 'borderLeftColor' },
+  { css: 'outline-color', prop: 'outlineColor' },
+  { css: 'text-decoration-color', prop: 'textDecorationColor' },
+  { css: 'fill', prop: 'fill' },
+  { css: 'stroke', prop: 'stroke' },
+];
+
+function sanitizeComputedColorsInSubtree(clonedDoc: Document, root: HTMLElement): void {
+  const view = clonedDoc.defaultView || window;
+  const rootStyles = view.getComputedStyle(clonedDoc.documentElement);
+  const nodes = [root, ...Array.from(root.querySelectorAll<Element>('*'))];
+
+  for (const el of nodes) {
+    if (!(el instanceof HTMLElement || el instanceof SVGElement)) continue;
+    const computed = view.getComputedStyle(el);
+
+    for (const item of COLOR_STYLE_PROPS) {
+      const val = String(computed[item.prop] || '');
+      if (val && HAS_UNSUPPORTED_COLOR_RE.test(val)) {
+        const safe = replaceUnsupportedColorFunctions(val, rootStyles);
+        el.style.setProperty(item.css, safe);
+      }
+    }
+
+    const bgImg = computed.backgroundImage;
+    if (bgImg && bgImg !== 'none' && HAS_UNSUPPORTED_COLOR_RE.test(bgImg)) {
+      el.style.backgroundImage = replaceUnsupportedColorFunctions(bgImg, rootStyles);
+    }
+
+    const boxShadow = computed.boxShadow;
+    if (boxShadow && boxShadow !== 'none' && HAS_UNSUPPORTED_COLOR_RE.test(boxShadow)) {
+      el.style.boxShadow = replaceUnsupportedColorFunctions(boxShadow, rootStyles);
+    }
+  }
+}
+
+function copyComputedStylesFallback(sourceRoot: HTMLElement, targetRoot: HTMLElement): void {
   const view = sourceRoot.ownerDocument?.defaultView || window;
+  const rootStyles = view.getComputedStyle(sourceRoot.ownerDocument.documentElement);
   const sourceNodes = [sourceRoot, ...Array.from(sourceRoot.querySelectorAll<Element>('*'))];
   const targetNodes = [targetRoot, ...Array.from(targetRoot.querySelectorAll<Element>('*'))];
   const count = Math.min(sourceNodes.length, targetNodes.length);
@@ -249,8 +386,12 @@ function copyComputedStyleFallback(sourceRoot: HTMLElement, targetRoot: HTMLElem
       if (!prop || prop.startsWith('--') || prop === 'all' || prop === 'd' || prop === 'content') {
         continue;
       }
-      const val = computed.getPropertyValue(prop);
-      if (val) parts.push(`${prop}:${val}`);
+      let val = computed.getPropertyValue(prop);
+      if (!val) continue;
+      if (HAS_UNSUPPORTED_COLOR_RE.test(val)) {
+        val = replaceUnsupportedColorFunctions(val, rootStyles);
+      }
+      parts.push(`${prop}:${val}`);
     }
     if (parts.length > 0) {
       dst.style.cssText = parts.join(';') + ';';
@@ -267,9 +408,9 @@ export interface ExportActaPdfResult {
 }
 
 /**
- * Captura visualmente las páginas `.print-page` del contenedor de vista previa
- * en formato A4 horizontal (`landscape`, `scale: 2`) con estilos CSS completos,
- * fusiona al final los PDFs de respaldo adjuntos si existen y descarga el PDF.
+ * Genera el PDF del Acta usando `html2pdf.js` configurado estrictamente en
+ * `jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }` y `scale: 2`,
+ * preservando estilos Tailwind, tablas y proporción horizontal idénticos a la vista previa.
  */
 export async function exportActaPagesToPdf(
   container: HTMLElement,
@@ -289,6 +430,9 @@ export async function exportActaPagesToPdf(
 
   const fullCssText = await collectDocumentCssText(ownerDoc);
   const baseUri = ownerDoc.baseURI || window.location.href;
+  const cleanReg =
+    (numeroRegistro || 'SIN_REGISTRO').trim().replace(/[^a-zA-Z0-9_-]/g, '_') ||
+    'SIN_REGISTRO';
 
   const pdf = new jsPDF({
     orientation: 'landscape',
@@ -299,145 +443,125 @@ export async function exportActaPagesToPdf(
 
   const pageW = pdf.internal.pageSize.getWidth(); // 297 mm
   const pageH = pdf.internal.pageSize.getHeight(); // 210 mm
-  const marginX = 6;
-  const marginY = 6;
-  const maxW = pageW - marginX * 2; // 285 mm
-  const maxH = pageH - marginY * 2; // 198 mm
+  const marginX = 5;
+  const marginY = 5;
+  const maxW = pageW - marginX * 2; // 287 mm
+  const maxH = pageH - marginY * 2; // 200 mm
 
-  for (let i = 0; i < pageEls.length; i++) {
-    const pageEl = pageEls[i];
-    const measuredWidth = Math.round(pageEl.getBoundingClientRect().width) || pageEl.scrollWidth;
-    const captureWidth = Math.max(1120, measuredWidth || 1120);
-    const captureWindowHeight = Math.max(900, Math.ceil(pageEl.scrollHeight) + 120);
+  try {
+    for (let i = 0; i < pageEls.length; i++) {
+      const pageEl = pageEls[i];
 
-    const canvas = await html2canvas(pageEl, {
-      scale: 2,
-      useCORS: true,
-      allowTaint: false,
-      imageTimeout: 10000,
-      backgroundColor: '#ffffff',
-      scrollX: 0,
-      scrollY: 0,
-      windowWidth: captureWidth,
-      windowHeight: captureWindowHeight,
-      logging: false,
-      onclone: (clonedDoc, clonedElement) => {
-        const head = clonedDoc.head;
-        if (head && fullCssText.trim().length > 0) {
-          // Reemplazar hojas del mismo origen por CSS inline para evitar fallos de carga en about:blank
-          const existingLinks = Array.from(
-            head.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')
-          );
-          for (const link of existingLinks) {
-            const href = link.getAttribute('href') || '';
-            if (href && isSameOriginUrl(href, baseUri)) {
-              link.remove();
+      const worker = html2pdf().set({
+        margin: [marginY, marginX, marginY, marginX],
+        filename: `Acta_${cleanReg}.pdf`,
+        image: { type: 'png', quality: 1 },
+        enableLinks: false,
+        jsPDF: {
+          unit: 'mm',
+          format: 'a4',
+          orientation: 'landscape',
+        },
+        html2canvas: {
+          scale: 2,
+          useCORS: true,
+          allowTaint: false,
+          imageTimeout: 10000,
+          backgroundColor: '#ffffff',
+          scrollX: 0,
+          scrollY: 0,
+          windowWidth: 1200,
+          logging: false,
+          onclone: (clonedDoc: Document, clonedTarget: HTMLElement) => {
+            const head = clonedDoc.head;
+            if (head && fullCssText.trim().length > 0) {
+              const existingLinks = Array.from(
+                head.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')
+              );
+              for (const link of existingLinks) {
+                const href = link.getAttribute('href') || '';
+                if (href && isSameOriginUrl(href, baseUri)) {
+                  link.remove();
+                }
+              }
+              const existingStyles = Array.from(head.querySelectorAll('style'));
+              for (const st of existingStyles) {
+                if (!st.textContent?.includes('html2canvas')) {
+                  st.remove();
+                }
+              }
+              const inlineStyle = clonedDoc.createElement('style');
+              inlineStyle.setAttribute('data-html2pdf-css', 'true');
+              inlineStyle.textContent = fullCssText;
+              head.appendChild(inlineStyle);
             }
-          }
-          const existingStyles = Array.from(head.querySelectorAll('style'));
-          for (const st of existingStyles) {
-            st.remove();
-          }
 
-          const inlineStyle = clonedDoc.createElement('style');
-          inlineStyle.setAttribute('data-pdf-export-css', 'true');
-          inlineStyle.textContent = fullCssText;
-          head.appendChild(inlineStyle);
-        }
-
-        // Aislar la página clonada en un escenario limpio en (0, 0) con ancho horizontal fijo
-        const docEl = clonedDoc.documentElement;
-        const body = clonedDoc.body;
-        if (docEl) {
-          docEl.style.margin = '0';
-          docEl.style.padding = '0';
-          docEl.style.width = `${captureWidth}px`;
-          docEl.style.minWidth = `${captureWidth}px`;
-          docEl.style.height = 'auto';
-          docEl.style.minHeight = '0';
-          docEl.style.background = '#ffffff';
-          docEl.style.overflow = 'visible';
-        }
-
-        if (body) {
-          body.style.margin = '0';
-          body.style.padding = '0';
-          body.style.width = `${captureWidth}px`;
-          body.style.minWidth = `${captureWidth}px`;
-          body.style.height = 'auto';
-          body.style.minHeight = '0';
-          body.style.background = '#ffffff';
-          body.style.overflow = 'visible';
-
-          for (const child of Array.from(body.children)) {
-            if (child instanceof HTMLElement) {
-              child.style.display = 'none';
+            // Asegurar visibilidad del overlay de html2pdf dentro del clon
+            const clonedOverlay = clonedTarget.closest('.html2pdf__overlay');
+            if (clonedOverlay instanceof HTMLElement) {
+              clonedOverlay.style.opacity = '1';
+              clonedOverlay.style.backgroundColor = '#ffffff';
             }
-          }
 
-          const stage = clonedDoc.createElement('div');
-          stage.id = 'pdf-capture-stage';
-          stage.style.position = 'relative';
-          stage.style.left = '0';
-          stage.style.top = '0';
-          stage.style.width = `${captureWidth}px`;
-          stage.style.minWidth = `${captureWidth}px`;
-          stage.style.margin = '0';
-          stage.style.padding = '0';
-          stage.style.background = '#ffffff';
-          stage.style.opacity = '1';
-          stage.style.visibility = 'visible';
-          stage.style.overflow = 'visible';
+            clonedTarget.style.width = '1085px';
+            clonedTarget.style.minWidth = '1085px';
+            clonedTarget.style.maxWidth = '1085px';
+            clonedTarget.style.margin = '0';
+            clonedTarget.style.padding = '0';
+            clonedTarget.style.backgroundColor = '#ffffff';
 
-          stage.appendChild(clonedElement);
-          body.appendChild(stage);
-        }
+            const clonedPage = clonedTarget.classList.contains('print-page')
+              ? clonedTarget
+              : clonedTarget.querySelector<HTMLElement>('.print-page');
 
-        clonedElement.style.position = 'relative';
-        clonedElement.style.left = 'auto';
-        clonedElement.style.top = 'auto';
-        clonedElement.style.width = `${captureWidth}px`;
-        clonedElement.style.minWidth = `${captureWidth}px`;
-        clonedElement.style.maxWidth = `${captureWidth}px`;
-        clonedElement.style.minHeight = '760px';
-        clonedElement.style.margin = '0';
-        clonedElement.style.boxShadow = 'none';
-        clonedElement.style.borderRadius = '0';
-        clonedElement.style.transform = 'none';
-        clonedElement.style.opacity = '1';
-        clonedElement.style.visibility = 'visible';
-        clonedElement.style.backgroundColor = '#ffffff';
+            if (clonedPage) {
+              clonedPage.style.width = '100%';
+              clonedPage.style.minWidth = '0';
+              clonedPage.style.maxWidth = '100%';
+              clonedPage.style.minHeight = '730px';
+              clonedPage.style.margin = '0';
+              clonedPage.style.boxShadow = 'none';
+              clonedPage.style.borderRadius = '0';
 
-        const computed = clonedDoc.defaultView?.getComputedStyle(clonedElement);
-        if (!computed || computed.display !== 'flex') {
-          copyComputedStyleFallback(pageEl, clonedElement);
-          clonedElement.style.width = `${captureWidth}px`;
-          clonedElement.style.minWidth = `${captureWidth}px`;
-          clonedElement.style.maxWidth = `${captureWidth}px`;
-          clonedElement.style.margin = '0';
-          clonedElement.style.boxShadow = 'none';
-          clonedElement.style.borderRadius = '0';
-        }
-      },
-    });
+              const computed = clonedDoc.defaultView?.getComputedStyle(clonedPage);
+              if (!computed || computed.display !== 'flex') {
+                copyComputedStylesFallback(pageEl, clonedPage);
+                clonedPage.style.width = '100%';
+                clonedPage.style.minWidth = '0';
+                clonedPage.style.maxWidth = '100%';
+                clonedPage.style.margin = '0';
+                clonedPage.style.boxShadow = 'none';
+                clonedPage.style.borderRadius = '0';
+              }
+            }
 
-    const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
-    const renderW = canvas.width * ratio;
-    const renderH = canvas.height * ratio;
-    const offsetX = (pageW - renderW) / 2;
-    const offsetY = (pageH - renderH) / 2;
+            sanitizeComputedColorsInSubtree(clonedDoc, clonedTarget);
+          },
+        },
+      });
 
-    if (i > 0) {
-      pdf.addPage('a4', 'landscape');
+      const canvas: HTMLCanvasElement = await worker
+        .from(pageEl)
+        .toContainer()
+        .toCanvas()
+        .get('canvas');
+
+      const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
+      const renderW = canvas.width * ratio;
+      const renderH = canvas.height * ratio;
+      const offsetX = (pageW - renderW) / 2;
+      const offsetY = (pageH - renderH) / 2;
+
+      if (i > 0) {
+        pdf.addPage('a4', 'landscape');
+      }
+
+      const imgData = canvas.toDataURL('image/png');
+      pdf.addImage(imgData, 'PNG', offsetX, offsetY, renderW, renderH, undefined, 'FAST');
     }
-
-    const imgData = canvas.toDataURL('image/png');
-    pdf.addImage(imgData, 'PNG', offsetX, offsetY, renderW, renderH, undefined, 'FAST');
+  } finally {
+    ownerDoc.querySelectorAll('.html2pdf__overlay').forEach((el) => el.remove());
   }
-
-  const cleanReg =
-    (numeroRegistro || 'SIN_REGISTRO').trim().replace(/[^a-zA-Z0-9_-]/g, '_') ||
-    'SIN_REGISTRO';
 
   let mergedPdfs = 0;
   let mergedPages = 0;

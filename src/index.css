@@ -16,10 +16,15 @@
 /* Estilos de impresión optimizados para A4 Horizontal */
 @page {
   size: A4 landscape;
-  margin: 7mm 8mm;
+  margin: 10mm;
 }
 
 @media print {
+  @page {
+    size: A4 landscape;
+    margin: 10mm;
+  }
+
   html,
   body,
   * {
@@ -60,7 +65,7 @@
   .print-page {
     display: flex !important;
     flex-direction: column !important;
-    min-height: 192mm !important;
+    min-height: 186mm !important;
     box-sizing: border-box !important;
     break-after: page;
     page-break-after: always;

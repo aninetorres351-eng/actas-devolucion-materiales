@@ -392,7 +392,7 @@ export function ActaPrintPages({
                 ? 'p-4 w-[1120px] min-h-[750px]'
                 : showOnScreen
                   ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 min-w-[1060px] max-w-[1340px] min-h-[735px] mx-auto w-full'
-                  : 'w-full min-h-[192mm]'
+                  : 'w-full min-h-[186mm]'
             }`}
           >
             {/* 1. ENCABEZADO SUPERIOR */}
