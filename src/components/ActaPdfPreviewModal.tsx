@@ -92,7 +92,6 @@ export function ActaPdfPreviewModal({
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportStage, setExportStage] = useState<string>('Generando PDF...');
   const [preparingPrint, setPreparingPrint] = useState(false);
-  const [captureReady, setCaptureReady] = useState(false);
   const [busyPdfId, setBusyPdfId] = useState<string | null>(null);
   const [imageTick, setImageTick] = useState(0);
   const [pdfRenderStates, setPdfRenderStates] = useState<Record<string, RenderedPdfState>>({});
@@ -104,7 +103,6 @@ export function ActaPdfPreviewModal({
 
   const previewScrollRef = useRef<HTMLDivElement | null>(null);
   const previewPagesRef = useRef<HTMLDivElement | null>(null);
-  const captureRef = useRef<HTMLDivElement | null>(null);
   const printRootRef = useRef<HTMLDivElement | null>(null);
 
   // Refs estables para evitar re-ejecutar efectos por funciones inline del padre
@@ -477,19 +475,18 @@ export function ActaPdfPreviewModal({
       }
 
       setExportStage('Cargando imágenes...');
-      setCaptureReady(true);
       await waitForNextPaint(3);
 
-      if (!captureRef.current) {
-        throw new Error('No se pudo preparar la captura del documento PDF.');
+      if (!previewPagesRef.current) {
+        throw new Error('No se encontró el contenedor de vista previa para exportar.');
       }
 
-      await waitForImagesInContainer(captureRef.current, 10000);
+      await waitForImagesInContainer(previewPagesRef.current, 10000);
       await waitForNextPaint(1);
 
       setExportStage('Generando archivo PDF...');
       const result = await exportActaPagesToPdf(
-        captureRef.current,
+        previewPagesRef.current,
         hydrated.numero_registro,
         hydrated.pdfs || []
       );
@@ -520,7 +517,6 @@ export function ActaPdfPreviewModal({
       onNotify('error', err instanceof Error ? err.message : 'No se pudo generar el PDF.');
     } finally {
       if (mountedRef.current) {
-        setCaptureReady(false);
         setExportingPdf(false);
         setExportStage('Generando PDF...');
       }
@@ -824,24 +820,6 @@ export function ActaPdfPreviewModal({
           </div>
         </div>
       </div>
-
-      {/* Contenedor off-screen para captura PDF limpia */}
-      {captureReady && (
-        <div
-          ref={captureRef}
-          aria-hidden="true"
-          className="no-print fixed -left-[12000px] top-0 w-[1120px] bg-white pointer-events-none"
-        >
-          <ActaPrintPages
-            acta={displayActa}
-            customLogoUrl={customLogoUrl}
-            customPluspetrolLogoUrl={customPluspetrolLogoUrl}
-            showOnScreen
-            forPdfCapture
-            hydratingAttachments={hydrating}
-          />
-        </div>
-      )}
 
       {/* Portal oculto dedicado para window.print() (Acta + Fotos + Páginas de PDF adjuntos) */}
       {portalPrintContainer}
