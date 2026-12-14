@@ -1,58 +1,140 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookmarkCheck,
   Check,
   Eraser,
   ImageUp,
+  List,
   Loader2,
   PenTool,
   RotateCcw,
   Type,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
   type AlmacenSignerOption,
   type DefaultSignature,
-  findAlmacenSignerByCargo,
-  findAlmacenSignerByName,
+  type FirmanteRecord,
   formatDateTimeAmPm,
   hasSignatureData,
+  normalizeSignerNameKey,
   type SignatureData,
+  type SignerArea,
 } from '../types/acta';
 import { compressSignatureImageToDataUrl } from '../lib/attachmentHelpers';
 
+interface MergedSignerOption {
+  nombreKey: string;
+  nombre: string;
+  cargo: string;
+  record?: FirmanteRecord;
+}
+
 interface SignaturePadProps {
   title: string;
+  area: SignerArea;
   value: SignatureData;
   onChange: (next: SignatureData) => void;
   readOnly?: boolean;
   signerOptions?: AlmacenSignerOption[];
+  firmantesDirectory?: FirmanteRecord[];
   required?: boolean;
   canSaveDefault?: boolean;
-  hasDefaultSignature?: boolean;
   savingDefault?: boolean;
-  onSaveAsDefault?: (sig: DefaultSignature) => Promise<void> | void;
-  onApplyDefault?: () => void;
+  onLookupSignerByName?: (nombre: string, area: SignerArea) => Promise<FirmanteRecord | null>;
+  onSaveSignerDefault?: (payload: {
+    nombre: string;
+    cargo: string;
+    area: SignerArea;
+    sig: DefaultSignature;
+  }) => Promise<void> | void;
   onClear?: () => void;
+  onNotify?: (type: 'success' | 'error' | 'info', message: string) => void;
 }
+
+const CUSTOM_SIGNER_OPTION = '__CUSTOM_SIGNER__';
 
 export function SignatureBlock({
   title,
+  area,
   value,
   onChange,
   readOnly = false,
   signerOptions,
+  firmantesDirectory = [],
   required = false,
   canSaveDefault = false,
-  hasDefaultSignature = false,
   savingDefault = false,
-  onSaveAsDefault,
-  onApplyDefault,
+  onLookupSignerByName,
+  onSaveSignerDefault,
   onClear,
+  onNotify,
 }: SignaturePadProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [customNameMode, setCustomNameMode] = useState(false);
+  const [lookingUpSigner, setLookingUpSigner] = useState(false);
+
+  const latestValueRef = useRef(value);
+  latestValueRef.current = value;
+  const activeLookupTokenRef = useRef(0);
 
   const hasSignature = hasSignatureData(value);
+
+  // Combinar opciones base (si existen) con firmantes guardados en Cloud SQL para esta área
+  const mergedOptions = useMemo<MergedSignerOption[]>(() => {
+    const byKey = new Map<string, MergedSignerOption>();
+
+    for (const opt of signerOptions || []) {
+      const key = normalizeSignerNameKey(opt.nombre);
+      if (!key) continue;
+      byKey.set(key, {
+        nombreKey: key,
+        nombre: opt.nombre.trim(),
+        cargo: opt.cargo.trim(),
+      });
+    }
+
+    for (const rec of firmantesDirectory) {
+      if (rec.area !== area) continue;
+      const key = normalizeSignerNameKey(rec.nombreKey || rec.nombre);
+      if (!key) continue;
+      const prev = byKey.get(key);
+      byKey.set(key, {
+        nombreKey: key,
+        nombre: rec.nombre.trim() || prev?.nombre || key,
+        cargo: rec.cargo.trim() || prev?.cargo || '',
+        record: rec,
+      });
+    }
+
+    return Array.from(byKey.values());
+  }, [area, firmantesDirectory, signerOptions]);
+
+  const currentNameKey = normalizeSignerNameKey(value.nombre);
+  const matchedOption = useMemo(
+    () => mergedOptions.find((opt) => opt.nombreKey === currentNameKey),
+    [currentNameKey, mergedOptions]
+  );
+
+  const matchedAnyRecord = useMemo(() => {
+    if (!currentNameKey) return undefined;
+    return (
+      matchedOption?.record ||
+      firmantesDirectory.find(
+        (rec) => normalizeSignerNameKey(rec.nombreKey || rec.nombre) === currentNameKey
+      )
+    );
+  }, [currentNameKey, firmantesDirectory, matchedOption]);
+
+  const selectedHasSavedSignature = hasSignatureData(matchedAnyRecord);
+
+  // Si el usuario sale de modo personalizado al coincidir con la lista guardada
+  useEffect(() => {
+    if (matchedOption && customNameMode) {
+      setCustomNameMode(false);
+    }
+  }, [matchedOption, customNameMode]);
 
   const handleClearSignature = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -64,52 +146,134 @@ export function SignatureBlock({
     });
   };
 
-  const handleQuickSaveDefault = async () => {
-    if (!onSaveAsDefault || !hasSignature || savingDefault) return;
-    await onSaveAsDefault({
-      firmaTipo: value.firmaTipo,
-      firmaImagen: value.firmaTipo === 'draw' ? value.firmaImagen : '',
-      firmaTexto: value.firmaTipo === 'text' ? value.firmaTexto.trim() : '',
+  const applyRecordToSignature = (
+    baseValue: SignatureData,
+    record: FirmanteRecord | null | undefined,
+    fallbackCargo: string
+  ): SignatureData => {
+    if (record && hasSignatureData(record)) {
+      return {
+        ...baseValue,
+        nombre: record.nombre.trim() || baseValue.nombre,
+        cargo: record.cargo.trim() || fallbackCargo || baseValue.cargo,
+        firmaTipo: record.firmaTipo === 'text' ? 'text' : 'draw',
+        firmaImagen: record.firmaTipo === 'draw' ? record.firmaImagen : '',
+        firmaTexto: record.firmaTipo === 'text' ? record.firmaTexto : '',
+        fecha: formatDateTimeAmPm(),
+      };
+    }
+
+    return {
+      ...baseValue,
+      cargo: record?.cargo?.trim() || fallbackCargo,
+      firmaTipo: 'draw',
+      firmaImagen: '',
+      firmaTexto: '',
+    };
+  };
+
+  const handleSelectSignerName = async (nextName: string) => {
+    if (nextName === CUSTOM_SIGNER_OPTION) {
+      setCustomNameMode(true);
+      return;
+    }
+
+    setCustomNameMode(false);
+
+    if (!nextName) {
+      activeLookupTokenRef.current += 1;
+      setLookingUpSigner(false);
+      onChange({
+        ...value,
+        nombre: '',
+        cargo: '',
+        firmaImagen: '',
+        firmaTexto: '',
+      });
+      return;
+    }
+
+    const nextKey = normalizeSignerNameKey(nextName);
+    const localOption = mergedOptions.find((opt) => opt.nombreKey === nextKey);
+    const localRecord =
+      localOption?.record ||
+      firmantesDirectory.find(
+        (rec) => normalizeSignerNameKey(rec.nombreKey || rec.nombre) === nextKey
+      );
+
+    const immediateValue = applyRecordToSignature(
+      {
+        ...value,
+        nombre: localOption?.nombre || nextName,
+      },
+      localRecord,
+      localOption?.cargo || ''
+    );
+    onChange(immediateValue);
+
+    if (!onLookupSignerByName) return;
+
+    const token = ++activeLookupTokenRef.current;
+    setLookingUpSigner(true);
+    try {
+      const remoteRecord = await onLookupSignerByName(localOption?.nombre || nextName, area);
+      if (activeLookupTokenRef.current !== token) return;
+      if (normalizeSignerNameKey(latestValueRef.current.nombre) !== nextKey) return;
+
+      if (remoteRecord) {
+        onChange(
+          applyRecordToSignature(
+            latestValueRef.current,
+            remoteRecord,
+            localOption?.cargo || latestValueRef.current.cargo
+          )
+        );
+      }
+    } finally {
+      if (activeLookupTokenRef.current === token) {
+        setLookingUpSigner(false);
+      }
+    }
+  };
+
+  const handleApplySavedSignature = () => {
+    if (!matchedAnyRecord || !hasSignatureData(matchedAnyRecord)) return;
+    onChange({
+      ...value,
+      nombre: matchedAnyRecord.nombre.trim() || value.nombre,
+      cargo: matchedAnyRecord.cargo.trim() || value.cargo,
+      firmaTipo: matchedAnyRecord.firmaTipo === 'text' ? 'text' : 'draw',
+      firmaImagen: matchedAnyRecord.firmaTipo === 'draw' ? matchedAnyRecord.firmaImagen : '',
+      firmaTexto: matchedAnyRecord.firmaTipo === 'text' ? matchedAnyRecord.firmaTexto : '',
+      fecha: formatDateTimeAmPm(),
     });
   };
 
-  // Resolver valores para <select> de firmantes (insensible a mayúsculas)
-  const matchedByName = signerOptions ? findAlmacenSignerByName(value.nombre) : undefined;
-  const matchedByCargo = signerOptions ? findAlmacenSignerByCargo(value.cargo) : undefined;
-  const selectNameValue = matchedByName ? matchedByName.nombre : value.nombre.trim();
-  const selectCargoValue = matchedByCargo ? matchedByCargo.cargo : value.cargo.trim();
-  const hasLegacyName = Boolean(signerOptions && selectNameValue && !matchedByName);
-  const hasLegacyCargo = Boolean(signerOptions && selectCargoValue && !matchedByCargo);
-
-  const handleSelectSignerName = (nextName: string) => {
-    if (!nextName) {
-      onChange({ ...value, nombre: '', cargo: '' });
+  const handleQuickSaveDefault = async () => {
+    if (!onSaveSignerDefault || !hasSignature || savingDefault) return;
+    if (!value.nombre.trim()) {
+      onNotify?.(
+        'error',
+        `Selecciona o escribe el NOMBRE del firmante de ${title} antes de guardar su firma predeterminada.`
+      );
       return;
     }
-    const found = signerOptions?.find(
-      (opt) => opt.nombre.toLowerCase() === nextName.toLowerCase()
-    );
-    if (found) {
-      onChange({ ...value, nombre: found.nombre, cargo: found.cargo });
-    } else {
-      onChange({ ...value, nombre: nextName });
-    }
+    await onSaveSignerDefault({
+      nombre: value.nombre.trim(),
+      cargo: value.cargo.trim(),
+      area,
+      sig: {
+        firmaTipo: value.firmaTipo,
+        firmaImagen: value.firmaTipo === 'draw' ? value.firmaImagen : '',
+        firmaTexto: value.firmaTipo === 'text' ? value.firmaTexto.trim() : '',
+      },
+    });
   };
 
-  const handleSelectSignerCargo = (nextCargo: string) => {
-    if (!nextCargo) {
-      onChange({ ...value, cargo: '' });
-      return;
-    }
-    const found = signerOptions?.find(
-      (opt) => opt.cargo.toLowerCase() === nextCargo.toLowerCase()
-    );
-    if (found) {
-      onChange({ ...value, nombre: found.nombre, cargo: found.cargo });
-    } else {
-      onChange({ ...value, cargo: nextCargo });
-    }
-  };
+  const selectNameValue = matchedOption
+    ? matchedOption.nombre
+    : value.nombre.trim();
+  const hasUnlistedName = Boolean(selectNameValue && !matchedOption);
 
   return (
     <div className="flex flex-col border-r border-[#003366]/25 last:border-r-0">
@@ -171,6 +335,11 @@ export function SignatureBlock({
                 <span className="font-serif italic text-base font-semibold text-[#003366] px-2 truncate">
                   {value.firmaTexto}
                 </span>
+              ) : lookingUpSigner ? (
+                <span className="no-print text-[10px] font-medium text-[#0066B3] flex items-center gap-1">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Buscando firma...
+                </span>
               ) : (
                 <span
                   className={`no-print text-[10px] font-medium flex items-center gap-1 ${
@@ -196,23 +365,23 @@ export function SignatureBlock({
 
             {!readOnly && canSaveDefault && (
               <div className="no-print flex flex-wrap items-center justify-end gap-2 text-[9.5px]">
-                {hasDefaultSignature && !hasSignature && onApplyDefault && (
+                {selectedHasSavedSignature && !hasSignature && (
                   <button
                     type="button"
-                    onClick={onApplyDefault}
+                    onClick={handleApplySavedSignature}
                     className="inline-flex items-center gap-1 text-[#0066B3] hover:text-[#003366] font-semibold cursor-pointer"
                   >
                     <RotateCcw className="w-2.5 h-2.5" />
-                    Cargar mi firma
+                    Cargar firma guardada
                   </button>
                 )}
-                {hasSignature && onSaveAsDefault && (
+                {hasSignature && onSaveSignerDefault && (
                   <button
                     type="button"
                     disabled={savingDefault}
                     onClick={handleQuickSaveDefault}
                     className="inline-flex items-center gap-1 text-[#003366] hover:text-[#0066B3] font-semibold disabled:opacity-50 cursor-pointer"
-                    title="Guardar esta firma en mi perfil de administrador para cargarla automáticamente en nuevas actas"
+                    title="Guardar esta firma en la base de datos vinculada al nombre y cargo seleccionados"
                   >
                     {savingDefault ? (
                       <Loader2 className="w-2.5 h-2.5 animate-spin" />
@@ -227,70 +396,76 @@ export function SignatureBlock({
           </div>
         </div>
 
-        {/* Nombre */}
+        {/* Nombre (Desplegable conectado a la nube + opción de nuevo firmante) */}
         <div className="flex items-center gap-2">
           <span className="font-bold uppercase w-14 shrink-0">NOMBRE:</span>
-          {signerOptions ? (
-            <select
-              disabled={readOnly}
-              value={selectNameValue}
-              onChange={(e) => handleSelectSignerName(e.target.value)}
-              aria-label={`Nombre firmante ${title}`}
-              className="flex-1 min-w-0 border-b border-[#0066B3]/35 focus:border-[#003366] focus:outline-none py-0.5 text-[10px] font-semibold uppercase text-[#002244] bg-white/80 cursor-pointer disabled:opacity-85 disabled:cursor-default"
-            >
-              <option value="">-- Seleccionar firmante --</option>
-              {hasLegacyName && (
-                <option value={selectNameValue}>{selectNameValue}</option>
-              )}
-              {signerOptions.map((opt) => (
-                <option key={opt.nombre} value={opt.nombre}>
-                  {opt.nombre}
-                </option>
-              ))}
-            </select>
+          {customNameMode && !readOnly ? (
+            <div className="flex-1 min-w-0 flex items-center gap-1">
+              <input
+                type="text"
+                value={value.nombre}
+                onChange={(e) => onChange({ ...value, nombre: e.target.value })}
+                placeholder="Escribir nombre completo"
+                className="flex-1 min-w-0 border-b border-[#0066B3]/50 focus:border-[#003366] focus:outline-none py-0.5 text-[10px] font-semibold uppercase text-[#002244] bg-transparent"
+              />
+              <button
+                type="button"
+                onClick={() => setCustomNameMode(false)}
+                className="no-print inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[9px] font-semibold text-[#0066B3] hover:text-[#003366] bg-[#EBF3FA] rounded cursor-pointer shrink-0"
+                title="Volver al desplegable de firmantes"
+              >
+                <List className="w-2.5 h-2.5" />
+                Lista
+              </button>
+            </div>
           ) : (
-            <input
-              type="text"
-              value={value.nombre}
-              readOnly={readOnly}
-              onChange={(e) => onChange({ ...value, nombre: e.target.value.toUpperCase() })}
-              placeholder="Nombre completo"
-              className="flex-1 border-b border-[#0066B3]/35 focus:border-[#003366] focus:outline-none py-0.5 text-[10px] font-semibold uppercase text-[#002244] bg-transparent"
-            />
+            <div className="flex-1 min-w-0 flex items-center gap-1">
+              <select
+                disabled={readOnly}
+                value={selectNameValue}
+                onChange={(e) => void handleSelectSignerName(e.target.value)}
+                aria-label={`Nombre firmante ${title}`}
+                className="flex-1 min-w-0 border-b border-[#0066B3]/35 focus:border-[#003366] focus:outline-none py-0.5 text-[10px] font-semibold uppercase text-[#002244] bg-white/80 cursor-pointer disabled:opacity-85 disabled:cursor-default"
+              >
+                <option value="">-- Seleccionar firmante --</option>
+                {hasUnlistedName && (
+                  <option value={selectNameValue}>{selectNameValue}</option>
+                )}
+                {mergedOptions.map((opt) => (
+                  <option key={opt.nombreKey} value={opt.nombre}>
+                    {opt.nombre}
+                  </option>
+                ))}
+                {!readOnly && (
+                  <option value={CUSTOM_SIGNER_OPTION}>+ Nuevo firmante...</option>
+                )}
+              </select>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => setCustomNameMode(true)}
+                  className="no-print p-1 text-[#0066B3] hover:text-[#003366] hover:bg-[#EBF3FA] rounded cursor-pointer shrink-0"
+                  title="Escribir un nuevo nombre de firmante"
+                  aria-label={`Agregar nuevo firmante en ${title}`}
+                >
+                  <UserPlus className="w-3 h-3" />
+                </button>
+              )}
+            </div>
           )}
         </div>
 
         {/* Cargo */}
         <div className="flex items-center gap-2">
           <span className="font-bold uppercase w-14 shrink-0">CARGO:</span>
-          {signerOptions ? (
-            <select
-              disabled={readOnly}
-              value={selectCargoValue}
-              onChange={(e) => handleSelectSignerCargo(e.target.value)}
-              aria-label={`Cargo firmante ${title}`}
-              className="flex-1 min-w-0 border-b border-[#0066B3]/35 focus:border-[#003366] focus:outline-none py-0.5 text-[10px] font-semibold uppercase text-[#002244] bg-white/80 cursor-pointer disabled:opacity-85 disabled:cursor-default"
-            >
-              <option value="">-- Cargo automático --</option>
-              {hasLegacyCargo && (
-                <option value={selectCargoValue}>{selectCargoValue}</option>
-              )}
-              {signerOptions.map((opt) => (
-                <option key={opt.cargo} value={opt.cargo}>
-                  {opt.cargo}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <input
-              type="text"
-              value={value.cargo}
-              readOnly={readOnly}
-              onChange={(e) => onChange({ ...value, cargo: e.target.value.toUpperCase() })}
-              placeholder="Cargo / Puesto"
-              className="flex-1 border-b border-[#0066B3]/35 focus:border-[#003366] focus:outline-none py-0.5 text-[10px] font-semibold uppercase text-[#002244] bg-transparent"
-            />
-          )}
+          <input
+            type="text"
+            value={value.cargo}
+            readOnly={readOnly}
+            onChange={(e) => onChange({ ...value, cargo: e.target.value })}
+            placeholder="Cargo / Puesto (automático o manual)"
+            className="flex-1 min-w-0 border-b border-[#0066B3]/35 focus:border-[#003366] focus:outline-none py-0.5 text-[10px] font-semibold uppercase text-[#002244] bg-transparent"
+          />
         </div>
       </div>
 
@@ -298,7 +473,12 @@ export function SignatureBlock({
         <SignaturePadModal
           title={title}
           initialValue={value}
-          canSaveDefault={canSaveDefault && Boolean(onSaveAsDefault)}
+          canSaveDefault={canSaveDefault && Boolean(onSaveSignerDefault)}
+          saveDefaultLabel={
+            value.nombre.trim()
+              ? `Guardar también como firma predeterminada de ${value.nombre.trim()} (se cargará automáticamente al seleccionar su nombre)`
+              : 'Guardar también como firma predeterminada para el firmante seleccionado'
+          }
           onClose={() => setIsModalOpen(false)}
           onSave={async (updated, saveAsDefault) => {
             const stamp = hasSignatureData(updated) ? formatDateTimeAmPm() : updated.fecha;
@@ -308,11 +488,23 @@ export function SignatureBlock({
             };
             onChange(stamped);
             setIsModalOpen(false);
-            if (saveAsDefault && onSaveAsDefault && hasSignatureData(stamped)) {
-              await onSaveAsDefault({
-                firmaTipo: stamped.firmaTipo,
-                firmaImagen: stamped.firmaTipo === 'draw' ? stamped.firmaImagen : '',
-                firmaTexto: stamped.firmaTipo === 'text' ? stamped.firmaTexto.trim() : '',
+            if (saveAsDefault && onSaveSignerDefault && hasSignatureData(stamped)) {
+              if (!stamped.nombre.trim()) {
+                onNotify?.(
+                  'error',
+                  `La firma se aplicó al acta, pero selecciona o escribe el NOMBRE en ${title} para guardarla como predeterminada.`
+                );
+                return;
+              }
+              await onSaveSignerDefault({
+                nombre: stamped.nombre.trim(),
+                cargo: stamped.cargo.trim(),
+                area,
+                sig: {
+                  firmaTipo: stamped.firmaTipo,
+                  firmaImagen: stamped.firmaTipo === 'draw' ? stamped.firmaImagen : '',
+                  firmaTexto: stamped.firmaTipo === 'text' ? stamped.firmaTexto.trim() : '',
+                },
               });
             }
           }}
@@ -327,6 +519,7 @@ export interface SignaturePadModalProps {
   initialValue: Pick<SignatureData, 'fecha' | 'firmaTipo' | 'firmaImagen' | 'firmaTexto' | 'nombre' | 'cargo'>;
   canSaveDefault?: boolean;
   defaultCheckedSaveDefault?: boolean;
+  saveDefaultLabel?: string;
   confirmLabel?: string;
   onClose: () => void;
   onSave: (val: SignatureData, saveAsDefault?: boolean) => void | Promise<void>;
@@ -337,6 +530,7 @@ export function SignaturePadModal({
   initialValue,
   canSaveDefault = false,
   defaultCheckedSaveDefault = false,
+  saveDefaultLabel = 'Guardar también como mi firma predeterminada (se cargará automáticamente en nuevas actas)',
   confirmLabel = 'Guardar Firma',
   onClose,
   onSave,
@@ -666,9 +860,7 @@ export function SignaturePadModal({
                 onChange={(e) => setSaveAsDefault(e.target.checked)}
                 className="rounded border-slate-300 text-[#003366] focus:ring-[#0066B3]"
               />
-              <span className="font-medium">
-                Guardar también como mi firma predeterminada (se cargará automáticamente en nuevas actas)
-              </span>
+              <span className="font-medium">{saveDefaultLabel}</span>
             </label>
           )}
 

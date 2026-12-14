@@ -19,6 +19,28 @@ export interface UserProfile {
 export const ADMIN_DEFAULT_NAME = 'Luis Torres Vargas';
 export const ADMIN_DEFAULT_CARGO = 'Operario de Almacén';
 
+export type SignerArea = 'ALMACEN' | 'QAQC' | 'LOGISTICA';
+
+export interface FirmanteRecord {
+  id?: number;
+  nombreKey: string;
+  nombre: string;
+  cargo: string;
+  area: SignerArea;
+  firmaTipo: 'draw' | 'text';
+  firmaImagen: string;
+  firmaTexto: string;
+  updatedByEmail?: string;
+  updatedAt?: string;
+}
+
+export function normalizeSignerNameKey(rawName?: string): string {
+  return (rawName || '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
+}
+
 export interface AlmacenSignerOption {
   nombre: string;
   cargo: string;

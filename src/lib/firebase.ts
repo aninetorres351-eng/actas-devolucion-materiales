@@ -56,6 +56,21 @@ googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
 
+export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  await auth.authStateReady();
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Debes iniciar sesión para acceder a la base de datos.');
+  }
+  const token = await user.getIdToken();
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${token}`);
+  if (typeof init.body === 'string' && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  return fetch(input, { ...init, headers });
+}
+
 export const ACTAS_COLLECTION = 'actas_devolucion';
 export const ADJUNTOS_SUBCOLLECTION = 'adjuntos';
 export const PERFILES_COLLECTION = 'perfiles_usuarios';

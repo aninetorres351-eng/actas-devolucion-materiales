@@ -47,9 +47,12 @@ import {
   type CostCenterKey,
   createDefaultActa,
   type DefaultSignature,
+  type FirmanteRecord,
   formatDateTimeAmPm,
   hasSignatureData,
+  normalizeSignerNameKey,
   resolveCostCenterKey,
+  type SignerArea,
   type UserProfile,
   type UserRole,
 } from './types/acta';
@@ -58,6 +61,14 @@ import {
   hydrateActaAttachments,
   stripBase64FromMetadata,
 } from './lib/attachmentHelpers';
+import {
+  fetchAllFirmantesFromDb,
+  lookupFirmanteInDb,
+  mergeFirmanteInList,
+  readLocalFirmantesCache,
+  saveFirmanteInDb,
+  writeLocalFirmantesCache,
+} from './lib/firmantesApi';
 import { AuthScreen, mapFirebaseAuthError } from './components/AuthScreen';
 import { ActaDocument } from './components/ActaDocument';
 import { HistorialActas } from './components/HistorialActas';
@@ -248,10 +259,15 @@ function MainApp() {
   );
   const [uploadingPluspetrolLogo, setUploadingPluspetrolLogo] = useState(false);
   const [savingDefaultSignature, setSavingDefaultSignature] = useState(false);
+  const [firmantesDirectory, setFirmantesDirectory] = useState<FirmanteRecord[]>(() =>
+    readLocalFirmantesCache()
+  );
+  const [savingSignerArea, setSavingSignerArea] = useState<SignerArea | null>(null);
 
   // Evita volver a autocompletar si el admin limpió o cambió manualmente el firmante en el borrador actual
   const adminDraftSignerInitRef = useRef(false);
   const adminClearedSigRef = useRef(false);
+  const adminSyncedToSqlRef = useRef(false);
 
   const effectiveRole: UserRole = userProfile?.rol || 'lector';
   const isAdmin = effectiveRole === 'admin';
@@ -577,6 +593,85 @@ function MainApp() {
     return map;
   }, [allProfiles, userProfile]);
 
+  // Cargar catálogo compartido de firmantes y sus firmas predeterminadas desde Cloud SQL
+  useEffect(() => {
+    if (!firebaseUser || !userProfile) {
+      return;
+    }
+
+    let cancelled = false;
+    const loadFirmantes = async () => {
+      try {
+        let list = await fetchAllFirmantesFromDb();
+        if (cancelled) return;
+
+        // Migrar firma predeterminada existente del admin desde perfil/localStorage si aún no está en Cloud SQL
+        if (
+          userProfile.rol === 'admin' &&
+          !adminSyncedToSqlRef.current &&
+          hasSignatureData(userProfile.firma_predeterminada) &&
+          userProfile.firma_predeterminada
+        ) {
+          const adminKey = normalizeSignerNameKey(ADMIN_DEFAULT_NAME);
+          const existingAdmin = list.find(
+            (item) => normalizeSignerNameKey(item.nombreKey || item.nombre) === adminKey
+          );
+          if (!existingAdmin || !hasSignatureData(existingAdmin)) {
+            adminSyncedToSqlRef.current = true;
+            try {
+              const synced = await saveFirmanteInDb({
+                nombre: ADMIN_DEFAULT_NAME,
+                cargo: userProfile.cargo || ADMIN_DEFAULT_CARGO,
+                area: 'ALMACEN',
+                sig: userProfile.firma_predeterminada,
+              });
+              if (cancelled) return;
+              list = mergeFirmanteInList(list, synced);
+              writeLocalFirmantesCache(list);
+            } catch {
+              // Se reintentará en el próximo guardado
+            }
+          } else {
+            adminSyncedToSqlRef.current = true;
+          }
+        }
+
+        setFirmantesDirectory(list);
+      } catch {
+        // Mantener el respaldo local mientras se restablece la conexión
+      }
+    };
+
+    void loadFirmantes();
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser, userProfile]);
+
+  const adminFirmanteSig = useMemo(() => {
+    const adminKey = normalizeSignerNameKey(ADMIN_DEFAULT_NAME);
+    const fromDb = firmantesDirectory.find(
+      (item) => normalizeSignerNameKey(item.nombreKey || item.nombre) === adminKey
+    );
+    if (fromDb && hasSignatureData(fromDb)) {
+      return {
+        firmaTipo: fromDb.firmaTipo,
+        firmaImagen: fromDb.firmaImagen,
+        firmaTexto: fromDb.firmaTexto,
+        cargo: fromDb.cargo,
+      };
+    }
+    if (hasSignatureData(userProfile?.firma_predeterminada) && userProfile?.firma_predeterminada) {
+      return {
+        firmaTipo: userProfile.firma_predeterminada.firmaTipo,
+        firmaImagen: userProfile.firma_predeterminada.firmaImagen,
+        firmaTexto: userProfile.firma_predeterminada.firmaTexto,
+        cargo: userProfile.cargo || ADMIN_DEFAULT_CARGO,
+      };
+    }
+    return null;
+  }, [firmantesDirectory, userProfile]);
+
   // Autocompletar creador, firmante por defecto y firma predeterminada del admin en actas nuevas sin guardar
   useEffect(() => {
     if (!firebaseUser || !userProfile || editingActaId !== null || acta.created_at) return;
@@ -605,21 +700,22 @@ function MainApp() {
 
         if (!adminDraftSignerInitRef.current && !prev.firmas.almacen.nombre) {
           nextAlmacen.nombre = ADMIN_DEFAULT_NAME;
-          nextAlmacen.cargo = userProfile.cargo || ADMIN_DEFAULT_CARGO;
+          nextAlmacen.cargo = adminFirmanteSig?.cargo || userProfile.cargo || ADMIN_DEFAULT_CARGO;
           almacenChanged = true;
           adminDraftSignerInitRef.current = true;
         }
 
-        const defSig = userProfile.firma_predeterminada;
         if (
           !adminClearedSigRef.current &&
           !hasSignatureData(prev.firmas.almacen) &&
-          hasSignatureData(defSig) &&
-          defSig
+          adminFirmanteSig &&
+          normalizeSignerNameKey(nextAlmacen.nombre) === normalizeSignerNameKey(ADMIN_DEFAULT_NAME)
         ) {
-          nextAlmacen.firmaTipo = defSig.firmaTipo;
-          nextAlmacen.firmaImagen = defSig.firmaTipo === 'draw' ? defSig.firmaImagen : '';
-          nextAlmacen.firmaTexto = defSig.firmaTipo === 'text' ? defSig.firmaTexto : '';
+          nextAlmacen.firmaTipo = adminFirmanteSig.firmaTipo;
+          nextAlmacen.firmaImagen =
+            adminFirmanteSig.firmaTipo === 'draw' ? adminFirmanteSig.firmaImagen : '';
+          nextAlmacen.firmaTexto =
+            adminFirmanteSig.firmaTipo === 'text' ? adminFirmanteSig.firmaTexto : '';
           nextAlmacen.fecha = formatDateTimeAmPm();
           almacenChanged = true;
         }
@@ -629,7 +725,7 @@ function MainApp() {
           changed = true;
         }
       } else {
-        // Para otros usuarios, el bloque de firma debe empezar vacío para que firmen con su propia rúbrica
+        // Para otros usuarios, el bloque de firma debe empezar vacío hasta que seleccionen un nombre o firmen
         if (!adminDraftSignerInitRef.current) {
           adminDraftSignerInitRef.current = true;
           if (prev.firmas.almacen.fecha && !hasSignatureData(prev.firmas.almacen)) {
@@ -649,7 +745,7 @@ function MainApp() {
 
       return changed ? next : prev;
     });
-  }, [firebaseUser, userProfile, editingActaId, acta.created_at]);
+  }, [firebaseUser, userProfile, editingActaId, acta.created_at, adminFirmanteSig]);
 
   useEffect(() => {
     if (
@@ -849,6 +945,99 @@ function MainApp() {
     }
   };
 
+  const handleLookupSignerByName = useCallback(
+    async (nombre: string, _area: SignerArea): Promise<FirmanteRecord | null> => {
+      const targetKey = normalizeSignerNameKey(nombre);
+      if (!targetKey) return null;
+
+      try {
+        const found = await lookupFirmanteInDb(nombre);
+        if (found) {
+          setFirmantesDirectory((prev) => {
+            const next = mergeFirmanteInList(prev, found);
+            writeLocalFirmantesCache(next);
+            return next;
+          });
+          return found;
+        }
+      } catch {
+        // Consultar respaldo en memoria/cache si hay error de red
+      }
+
+      return (
+        firmantesDirectory.find(
+          (item) => normalizeSignerNameKey(item.nombreKey || item.nombre) === targetKey
+        ) || null
+      );
+    },
+    [firmantesDirectory]
+  );
+
+  const handleSaveSignerDefault = useCallback(
+    async ({
+      nombre,
+      cargo,
+      area,
+      sig,
+    }: {
+      nombre: string;
+      cargo: string;
+      area: SignerArea;
+      sig: DefaultSignature;
+    }) => {
+      if (!firebaseUser || !userProfile || isReader) return;
+      const cleanNombre = nombre.trim();
+      if (!cleanNombre) {
+        showToast('error', 'Selecciona o escribe el nombre del firmante antes de guardar.');
+        return;
+      }
+
+      setSavingSignerArea(area);
+      try {
+        const saved = await saveFirmanteInDb({
+          nombre: cleanNombre,
+          cargo: cargo.trim(),
+          area,
+          sig,
+        });
+
+        setFirmantesDirectory((prev) => {
+          const next = mergeFirmanteInList(prev, saved);
+          writeLocalFirmantesCache(next);
+          return next;
+        });
+
+        if (
+          isAdmin &&
+          normalizeSignerNameKey(cleanNombre) === normalizeSignerNameKey(ADMIN_DEFAULT_NAME)
+        ) {
+          adminClearedSigRef.current = false;
+          writeLocalDefaultSignature(userProfile.id, sig);
+          setUserProfile((prev) => (prev ? { ...prev, firma_predeterminada: sig } : prev));
+          void updateDoc(doc(db, PERFILES_COLLECTION, userProfile.id), {
+            nombre: userProfile.nombre || ADMIN_DEFAULT_NAME,
+            cargo: cargo.trim() || userProfile.cargo || ADMIN_DEFAULT_CARGO,
+            firma_predeterminada: sig,
+          }).catch(() => {});
+        }
+
+        showToast(
+          'success',
+          `Firma predeterminada de ${saved.nombre} (${saved.cargo || area}) guardada en la base de datos.`
+        );
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'No se pudo guardar la firma predeterminada del firmante.';
+        showToast('error', msg);
+      } finally {
+        setSavingSignerArea(null);
+      }
+    },
+    [firebaseUser, isAdmin, isReader, userProfile]
+  );
+
   const handleSaveDefaultSignature = async (sig: DefaultSignature | null) => {
     if (!isAdmin || !userProfile) return;
     setSavingDefaultSignature(true);
@@ -872,6 +1061,22 @@ function MainApp() {
       }
 
       try {
+        const savedSql = await saveFirmanteInDb({
+          nombre: userProfile.nombre || ADMIN_DEFAULT_NAME,
+          cargo: userProfile.cargo || ADMIN_DEFAULT_CARGO,
+          area: 'ALMACEN',
+          sig: cleanSig || { firmaTipo: 'draw', firmaImagen: '', firmaTexto: '' },
+        });
+        setFirmantesDirectory((prev) => {
+          const next = mergeFirmanteInList(prev, savedSql);
+          writeLocalFirmantesCache(next);
+          return next;
+        });
+      } catch {
+        // Continuar sincronización con Firestore
+      }
+
+      try {
         await updateDoc(doc(db, PERFILES_COLLECTION, userProfile.id), {
           nombre: userProfile.nombre || ADMIN_DEFAULT_NAME,
           cargo: userProfile.cargo || ADMIN_DEFAULT_CARGO,
@@ -880,7 +1085,7 @@ function MainApp() {
         showToast(
           'success',
           cleanSig
-            ? 'Firma predeterminada guardada en tu perfil. Se cargará automáticamente en cada nueva acta.'
+            ? 'Firma predeterminada guardada en la base de datos y en tu perfil.'
             : 'Firma predeterminada eliminada de tu perfil.'
         );
       } catch (err) {
@@ -888,7 +1093,7 @@ function MainApp() {
           showToast(
             'info',
             cleanSig
-              ? 'Firma predeterminada guardada en este navegador. Actualiza firestore.rules en Firebase Console para sincronizarla en otros dispositivos.'
+              ? 'Firma predeterminada guardada en la base de datos de firmantes.'
               : 'Firma predeterminada eliminada localmente.'
           );
         } else {
@@ -903,28 +1108,6 @@ function MainApp() {
     } finally {
       setSavingDefaultSignature(false);
     }
-  };
-
-  const handleApplyDefaultSignature = () => {
-    if (!isAdmin || !hasSignatureData(userProfile?.firma_predeterminada)) return;
-    const defSig = userProfile?.firma_predeterminada;
-    if (!defSig) return;
-    adminClearedSigRef.current = false;
-    setActa((prev) => ({
-      ...prev,
-      firmas: {
-        ...prev.firmas,
-        almacen: {
-          ...prev.firmas.almacen,
-          firmaTipo: defSig.firmaTipo,
-          firmaImagen: defSig.firmaTipo === 'draw' ? defSig.firmaImagen : '',
-          firmaTexto: defSig.firmaTipo === 'text' ? defSig.firmaTexto : '',
-          fecha: formatDateTimeAmPm(),
-          nombre: prev.firmas.almacen.nombre || ADMIN_DEFAULT_NAME,
-          cargo: prev.firmas.almacen.cargo || userProfile?.cargo || ADMIN_DEFAULT_CARGO,
-        },
-      },
-    }));
   };
 
   const handleSaveActa = async () => {
@@ -1086,15 +1269,20 @@ function MainApp() {
       base.creado_por_cargo = userProfile?.cargo || (isAdmin ? ADMIN_DEFAULT_CARGO : '');
 
       if (isAdmin) {
-        const defSig = userProfile?.firma_predeterminada;
-        const hasDef = hasSignatureData(defSig);
+        const hasDef = Boolean(adminFirmanteSig);
         base.firmas.almacen = {
           fecha: formatDateTimeAmPm(),
-          firmaTipo: hasDef && defSig ? defSig.firmaTipo : 'draw',
-          firmaImagen: hasDef && defSig && defSig.firmaTipo === 'draw' ? defSig.firmaImagen : '',
-          firmaTexto: hasDef && defSig && defSig.firmaTipo === 'text' ? defSig.firmaTexto : '',
+          firmaTipo: hasDef && adminFirmanteSig ? adminFirmanteSig.firmaTipo : 'draw',
+          firmaImagen:
+            hasDef && adminFirmanteSig && adminFirmanteSig.firmaTipo === 'draw'
+              ? adminFirmanteSig.firmaImagen
+              : '',
+          firmaTexto:
+            hasDef && adminFirmanteSig && adminFirmanteSig.firmaTipo === 'text'
+              ? adminFirmanteSig.firmaTexto
+              : '',
           nombre: ADMIN_DEFAULT_NAME,
-          cargo: userProfile?.cargo || ADMIN_DEFAULT_CARGO,
+          cargo: adminFirmanteSig?.cargo || userProfile?.cargo || ADMIN_DEFAULT_CARGO,
         };
       } else {
         base.firmas.almacen = {
@@ -1120,7 +1308,7 @@ function MainApp() {
         toastMessage || `Formulario listo para una nueva Acta (${nextReg}).`
       );
     },
-    [cloudActas, firebaseUser?.email, isAdmin, isReader, userProfile]
+    [adminFirmanteSig, cloudActas, firebaseUser?.email, isAdmin, isReader, userProfile]
   );
 
   const handleNewActa = () => {
@@ -1440,10 +1628,10 @@ function MainApp() {
             uploadingPluspetrolLogo={uploadingPluspetrolLogo}
             onUploadPluspetrolLogo={handleUploadPluspetrolLogo}
             onResetPluspetrolLogo={handleResetPluspetrolLogo}
-            hasDefaultSignature={hasSignatureData(userProfile.firma_predeterminada)}
-            savingDefaultSignature={savingDefaultSignature}
-            onSaveDefaultSignature={async (sig) => handleSaveDefaultSignature(sig)}
-            onApplyDefaultSignature={handleApplyDefaultSignature}
+            firmantesDirectory={firmantesDirectory}
+            savingSignerArea={savingSignerArea}
+            onLookupSignerByName={handleLookupSignerByName}
+            onSaveSignerDefault={handleSaveSignerDefault}
             onClearAlmacenSignature={() => {
               if (isAdmin) adminClearedSigRef.current = true;
             }}

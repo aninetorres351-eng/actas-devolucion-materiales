@@ -32,8 +32,10 @@ import {
   type CostCenterKey,
   createEmptyItem,
   type DefaultSignature,
+  type FirmanteRecord,
   getCostCenterOption,
   resolveCostCenterKey,
+  type SignerArea,
 } from '../types/acta';
 import {
   dataUrlToBlobUrl,
@@ -75,10 +77,15 @@ interface ActaDocumentProps {
   uploadingPluspetrolLogo?: boolean;
   onUploadPluspetrolLogo?: (file: File) => Promise<void>;
   onResetPluspetrolLogo?: () => Promise<void>;
-  hasDefaultSignature?: boolean;
-  savingDefaultSignature?: boolean;
-  onSaveDefaultSignature?: (sig: DefaultSignature) => Promise<void>;
-  onApplyDefaultSignature?: () => void;
+  firmantesDirectory?: FirmanteRecord[];
+  savingSignerArea?: SignerArea | null;
+  onLookupSignerByName?: (nombre: string, area: SignerArea) => Promise<FirmanteRecord | null>;
+  onSaveSignerDefault?: (payload: {
+    nombre: string;
+    cargo: string;
+    area: SignerArea;
+    sig: DefaultSignature;
+  }) => Promise<void>;
   onClearAlmacenSignature?: () => void;
   saving: boolean;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
@@ -105,10 +112,10 @@ export function ActaDocument({
   uploadingPluspetrolLogo = false,
   onUploadPluspetrolLogo,
   onResetPluspetrolLogo,
-  hasDefaultSignature = false,
-  savingDefaultSignature = false,
-  onSaveDefaultSignature,
-  onApplyDefaultSignature,
+  firmantesDirectory = [],
+  savingSignerArea = null,
+  onLookupSignerByName,
+  onSaveSignerDefault,
   onClearAlmacenSignature,
   saving,
   onNotify,
@@ -1609,15 +1616,17 @@ export function ActaDocument({
               <div className="grid grid-cols-1 md:grid-cols-3">
                 <SignatureBlock
                   title="ALMACEN SEPCON"
+                  area="ALMACEN"
                   readOnly={readOnly}
                   value={acta.firmas.almacen}
                   signerOptions={ALMACEN_SIGNER_OPTIONS}
-                  canSaveDefault={isAdmin && !readOnly}
-                  hasDefaultSignature={hasDefaultSignature}
-                  savingDefault={savingDefaultSignature}
-                  onSaveAsDefault={onSaveDefaultSignature}
-                  onApplyDefault={onApplyDefaultSignature}
+                  firmantesDirectory={firmantesDirectory}
+                  canSaveDefault={!readOnly}
+                  savingDefault={savingSignerArea === 'ALMACEN'}
+                  onLookupSignerByName={onLookupSignerByName}
+                  onSaveSignerDefault={onSaveSignerDefault}
                   onClear={onClearAlmacenSignature}
+                  onNotify={onNotify}
                   onChange={(next) =>
                     onChange({
                       ...acta,
@@ -1627,8 +1636,15 @@ export function ActaDocument({
                 />
                 <SignatureBlock
                   title="QA/QC"
+                  area="QAQC"
                   readOnly={readOnly}
                   value={acta.firmas.qaqc}
+                  firmantesDirectory={firmantesDirectory}
+                  canSaveDefault={!readOnly}
+                  savingDefault={savingSignerArea === 'QAQC'}
+                  onLookupSignerByName={onLookupSignerByName}
+                  onSaveSignerDefault={onSaveSignerDefault}
+                  onNotify={onNotify}
                   onChange={(next) =>
                     onChange({
                       ...acta,
@@ -1638,8 +1654,15 @@ export function ActaDocument({
                 />
                 <SignatureBlock
                   title="LOGISTICA PPC"
+                  area="LOGISTICA"
                   readOnly={readOnly}
                   value={acta.firmas.logistica}
+                  firmantesDirectory={firmantesDirectory}
+                  canSaveDefault={!readOnly}
+                  savingDefault={savingSignerArea === 'LOGISTICA'}
+                  onLookupSignerByName={onLookupSignerByName}
+                  onSaveSignerDefault={onSaveSignerDefault}
+                  onNotify={onNotify}
                   onChange={(next) =>
                     onChange({
                       ...acta,
