@@ -26,12 +26,12 @@ const legacyAuth =
     : adminAuth;
 
 export async function verifyFirebaseBearerToken(token: string): Promise<DecodedIdToken> {
-  try {
-    return await adminAuth.verifyIdToken(token);
-  } catch (primaryErr) {
-    if (legacyAuth !== adminAuth) {
+  if (legacyAuth !== adminAuth) {
+    try {
       return await legacyAuth.verifyIdToken(token);
+    } catch {
+      return await adminAuth.verifyIdToken(token);
     }
-    throw primaryErr;
   }
+  return await adminAuth.verifyIdToken(token);
 }

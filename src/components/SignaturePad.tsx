@@ -81,7 +81,7 @@ export function SignatureBlock({
 
   const hasSignature = hasSignatureData(value);
 
-  // Combinar opciones base (si existen) con firmantes guardados en Cloud SQL para esta área
+  // Combinar opciones base (si existen) con firmantes guardados en Firestore y Cloud SQL
   const mergedOptions = useMemo<MergedSignerOption[]>(() => {
     const byKey = new Map<string, MergedSignerOption>();
 
@@ -104,6 +104,17 @@ export function SignatureBlock({
         nombreKey: key,
         nombre: rec.nombre.trim() || prev?.nombre || key,
         cargo: rec.cargo.trim() || prev?.cargo || '',
+        record: rec,
+      });
+    }
+
+    for (const rec of firmantesDirectory) {
+      const key = normalizeSignerNameKey(rec.nombreKey || rec.nombre);
+      if (!key || byKey.has(key)) continue;
+      byKey.set(key, {
+        nombreKey: key,
+        nombre: rec.nombre.trim() || key,
+        cargo: rec.cargo.trim() || '',
         record: rec,
       });
     }

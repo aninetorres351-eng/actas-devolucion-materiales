@@ -39,7 +39,7 @@ async function startServer() {
     try {
       const uid = req.user!.uid;
       const email = req.user!.email ?? '';
-      await getOrCreateUser(uid, email);
+      await getOrCreateUser(uid, email).catch(() => {});
       const rows = await listFirmantes();
       res.json({ firmantes: rows });
     } catch (error: unknown) {
@@ -53,7 +53,7 @@ async function startServer() {
     try {
       const uid = req.user!.uid;
       const email = req.user!.email ?? '';
-      await getOrCreateUser(uid, email);
+      await getOrCreateUser(uid, email).catch(() => {});
       const nombre = typeof req.query.nombre === 'string' ? req.query.nombre : '';
       if (!nombre.trim()) {
         res.status(400).json({ error: 'El parámetro nombre es obligatorio.' });
@@ -72,7 +72,7 @@ async function startServer() {
     try {
       const uid = req.user!.uid;
       const email = req.user!.email ?? '';
-      await getOrCreateUser(uid, email);
+      await getOrCreateUser(uid, email).catch(() => {});
 
       const body = req.body as Record<string, unknown> | undefined;
       const rawNombre = typeof body?.nombre === 'string' ? body.nombre.trim() : '';

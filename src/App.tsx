@@ -214,11 +214,12 @@ function isPermissionDeniedError(err: unknown): boolean {
   );
 }
 
-function normalizeUserProfile(raw: UserProfile): UserProfile {
+function normalizeUserProfile(raw: UserProfile, allowLocalFallback = true): UserProfile {
   if (raw.rol === 'admin') {
-    const localSig = !hasSignatureData(raw.firma_predeterminada)
-      ? readLocalDefaultSignature(raw.id)
-      : null;
+    const localSig =
+      allowLocalFallback && !hasSignatureData(raw.firma_predeterminada)
+        ? readLocalDefaultSignature(raw.id)
+        : null;
     return {
       ...raw,
       nombre: ADMIN_DEFAULT_NAME,
@@ -257,7 +258,7 @@ function MainApp() {
   );
   const [uploadingPluspetrolLogo, setUploadingPluspetrolLogo] = useState(false);
   const [savingDefaultSignature, setSavingDefaultSignature] = useState(false);
-  const [firmantesDirectory, setFirmantesDirectory] = useState<FirmanteRecord[]>([]);
+  const [sqlFirmantesDirectory, setSqlFirmantesDirectory] = useState<FirmanteRecord[]>([]);
   const [savingSignerArea, setSavingSignerArea] = useState<SignerArea | null>(null);
 
   // Evita volver a autocompletar si el admin limpió o cambió manualmente el firmante en el borrador actual
@@ -551,20 +552,34 @@ function MainApp() {
     return () => unsubscribe();
   }, [firebaseUser, userProfile]);
 
-  // Cargar mapa de perfiles (para mostrar Nombre - Cargo en el Historial de Actas Emitidas)
+  // Cargar perfiles en tiempo real desde Firestore:
+  // - Admin: todos los perfiles (Historial + Usuarios y Roles)
+  // - Otros usuarios (editor/lector): perfiles con rol 'admin' para leer la firma predeterminada guardada en el perfil del administrador
   useEffect(() => {
-    if (!firebaseUser || !userProfile || userProfile.rol !== 'admin') {
-      setAllProfiles(userProfile ? [userProfile] : []);
+    if (!firebaseUser || !userProfile) {
+      setAllProfiles([]);
       return;
     }
 
-    const q = query(collection(db, PERFILES_COLLECTION));
+    const q =
+      userProfile.rol === 'admin'
+        ? query(collection(db, PERFILES_COLLECTION))
+        : query(
+            collection(db, PERFILES_COLLECTION),
+            where('rol', '==', 'admin'),
+            limit(10)
+          );
+
     const unsubscribe = onSnapshot(
       q,
       (snap) => {
-        const list = snap.docs.map((d) =>
-          normalizeUserProfile({ ...(d.data() as UserProfile), id: d.id })
-        );
+        const list = snap.docs.map((d) => {
+          const data = { ...(d.data() as UserProfile), id: d.id };
+          return normalizeUserProfile(data, d.id === firebaseUser.uid);
+        });
+        if (userProfile.rol !== 'admin' && !list.some((p) => p.id === userProfile.id)) {
+          list.push(userProfile);
+        }
         setAllProfiles(list);
       },
       () => {
@@ -592,6 +607,7 @@ function MainApp() {
   // Cargar catálogo compartido de firmantes y sus firmas predeterminadas desde Cloud SQL
   useEffect(() => {
     if (!firebaseUser || !userProfile) {
+      setSqlFirmantesDirectory([]);
       return;
     }
 
@@ -631,16 +647,9 @@ function MainApp() {
           }
         }
 
-        setFirmantesDirectory(list);
-      } catch (err: unknown) {
-        if (!cancelled) {
-          showToast(
-            'error',
-            err instanceof Error
-              ? err.message
-              : 'No se pudo cargar el catálogo de firmantes desde la base de datos.'
-          );
-        }
+        setSqlFirmantesDirectory(list);
+      } catch {
+        // Si Cloud SQL no está disponible temporalmente, las firmas de Firestore siguen operando
       }
     };
 
@@ -650,8 +659,60 @@ function MainApp() {
     };
   }, [firebaseUser, userProfile]);
 
+  // Extraer firma predeterminada del administrador desde Firestore (perfiles_usuarios) para cualquier usuario autenticado
+  const firestoreAdminRecords = useMemo<FirmanteRecord[]>(() => {
+    const records: FirmanteRecord[] = [];
+    const seen = new Set<string>();
+    const candidates = [
+      ...allProfiles.filter((p) => p.rol === 'admin'),
+      ...(userProfile?.rol === 'admin' ? [userProfile] : []),
+    ];
+
+    for (const p of candidates) {
+      if (!hasSignatureData(p.firma_predeterminada) || !p.firma_predeterminada) continue;
+      const nombre = p.nombre?.trim() || ADMIN_DEFAULT_NAME;
+      const nombreKey = normalizeSignerNameKey(nombre);
+      if (!nombreKey || seen.has(nombreKey)) continue;
+      seen.add(nombreKey);
+
+      records.push({
+        nombreKey,
+        nombre,
+        cargo: p.cargo?.trim() || ADMIN_DEFAULT_CARGO,
+        area: 'ALMACEN',
+        firmaTipo: p.firma_predeterminada.firmaTipo,
+        firmaImagen:
+          p.firma_predeterminada.firmaTipo === 'draw' ? p.firma_predeterminada.firmaImagen : '',
+        firmaTexto:
+          p.firma_predeterminada.firmaTipo === 'text' ? p.firma_predeterminada.firmaTexto : '',
+        updatedByEmail: p.email,
+      });
+    }
+    return records;
+  }, [allProfiles, userProfile]);
+
+  // Combinar firmantes de Cloud SQL con la firma de perfil del administrador leída desde Firestore
+  const firmantesDirectory = useMemo<FirmanteRecord[]>(() => {
+    let merged = [...sqlFirmantesDirectory];
+    for (const adminRec of firestoreAdminRecords) {
+      merged = mergeFirmanteInList(merged, adminRec);
+    }
+    return merged;
+  }, [sqlFirmantesDirectory, firestoreAdminRecords]);
+
   const adminFirmanteSig = useMemo(() => {
     const adminKey = normalizeSignerNameKey(ADMIN_DEFAULT_NAME);
+    const fromFirestore = firestoreAdminRecords.find(
+      (item) => normalizeSignerNameKey(item.nombreKey || item.nombre) === adminKey
+    );
+    if (fromFirestore && hasSignatureData(fromFirestore)) {
+      return {
+        firmaTipo: fromFirestore.firmaTipo,
+        firmaImagen: fromFirestore.firmaImagen,
+        firmaTexto: fromFirestore.firmaTexto,
+        cargo: fromFirestore.cargo,
+      };
+    }
     const fromDb = firmantesDirectory.find(
       (item) => normalizeSignerNameKey(item.nombreKey || item.nombre) === adminKey
     );
@@ -672,7 +733,7 @@ function MainApp() {
       };
     }
     return null;
-  }, [firmantesDirectory, userProfile]);
+  }, [firmantesDirectory, firestoreAdminRecords, userProfile]);
 
   // Autocompletar creador, firmante por defecto y firma predeterminada del admin en actas nuevas sin guardar
   useEffect(() => {
@@ -952,17 +1013,50 @@ function MainApp() {
       const targetKey = normalizeSignerNameKey(nombre);
       if (!targetKey) return null;
 
+      // 1. Consultar en Firestore el perfil del administrador (disponible para cualquier usuario autenticado)
+      if (targetKey === normalizeSignerNameKey(ADMIN_DEFAULT_NAME)) {
+        try {
+          const adminSnap = await getDocs(
+            query(collection(db, PERFILES_COLLECTION), where('rol', '==', 'admin'), limit(10))
+          );
+          for (const d of adminSnap.docs) {
+            const raw = { ...(d.data() as UserProfile), id: d.id };
+            const normalized = normalizeUserProfile(raw, d.id === firebaseUser?.uid);
+            if (hasSignatureData(normalized.firma_predeterminada) && normalized.firma_predeterminada) {
+              return {
+                nombreKey: normalizeSignerNameKey(normalized.nombre || ADMIN_DEFAULT_NAME),
+                nombre: normalized.nombre || ADMIN_DEFAULT_NAME,
+                cargo: normalized.cargo || ADMIN_DEFAULT_CARGO,
+                area: 'ALMACEN',
+                firmaTipo: normalized.firma_predeterminada.firmaTipo,
+                firmaImagen:
+                  normalized.firma_predeterminada.firmaTipo === 'draw'
+                    ? normalized.firma_predeterminada.firmaImagen
+                    : '',
+                firmaTexto:
+                  normalized.firma_predeterminada.firmaTipo === 'text'
+                    ? normalized.firma_predeterminada.firmaTexto
+                    : '',
+                updatedByEmail: normalized.email,
+              };
+            }
+          }
+        } catch {
+          // Continuar con respaldo en Cloud SQL / caché en memoria
+        }
+      }
+
+      // 2. Consultar en Cloud SQL (firmantes_predeterminados)
       try {
         const found = await lookupFirmanteInDb(nombre);
         if (found) {
-          setFirmantesDirectory((prev) => mergeFirmanteInList(prev, found));
-          return found;
+          setSqlFirmantesDirectory((prev) => mergeFirmanteInList(prev, found));
+          if (hasSignatureData(found)) {
+            return found;
+          }
         }
-      } catch (err: unknown) {
-        showToast(
-          'error',
-          err instanceof Error ? err.message : 'Error al consultar la firma en la base de datos.'
-        );
+      } catch {
+        // Usar respaldo en memoria si Cloud SQL no responde
       }
 
       return (
@@ -971,7 +1065,7 @@ function MainApp() {
         ) || null
       );
     },
-    [firmantesDirectory]
+    [firebaseUser?.uid, firmantesDirectory]
   );
 
   const handleSaveSignerDefault = useCallback(
@@ -995,33 +1089,49 @@ function MainApp() {
 
       setSavingSignerArea(area);
       try {
-        const saved = await saveFirmanteInDb({
-          nombre: cleanNombre,
-          cargo: cargo.trim(),
-          area,
-          sig,
-        });
-
-        setFirmantesDirectory((prev) => mergeFirmanteInList(prev, saved));
-
-        if (
+        const isSavingAdminDefault =
           isAdmin &&
-          normalizeSignerNameKey(cleanNombre) === normalizeSignerNameKey(ADMIN_DEFAULT_NAME)
-        ) {
+          normalizeSignerNameKey(cleanNombre) === normalizeSignerNameKey(ADMIN_DEFAULT_NAME);
+
+        let savedToFirestore = false;
+        if (isSavingAdminDefault) {
           adminClearedSigRef.current = false;
           writeLocalDefaultSignature(userProfile.id, sig);
           setUserProfile((prev) => (prev ? { ...prev, firma_predeterminada: sig } : prev));
-          void updateDoc(doc(db, PERFILES_COLLECTION, userProfile.id), {
-            nombre: userProfile.nombre || ADMIN_DEFAULT_NAME,
-            cargo: cargo.trim() || userProfile.cargo || ADMIN_DEFAULT_CARGO,
-            firma_predeterminada: sig,
-          }).catch(() => {});
+          try {
+            await updateDoc(doc(db, PERFILES_COLLECTION, userProfile.id), {
+              nombre: userProfile.nombre || ADMIN_DEFAULT_NAME,
+              cargo: cargo.trim() || userProfile.cargo || ADMIN_DEFAULT_CARGO,
+              firma_predeterminada: sig,
+            });
+            savedToFirestore = true;
+          } catch {
+            // Continuar con respaldo en Cloud SQL
+          }
         }
 
-        showToast(
-          'success',
-          `Firma predeterminada de ${saved.nombre} (${saved.cargo || area}) guardada en la base de datos.`
-        );
+        try {
+          const saved = await saveFirmanteInDb({
+            nombre: cleanNombre,
+            cargo: cargo.trim(),
+            area,
+            sig,
+          });
+          setSqlFirmantesDirectory((prev) => mergeFirmanteInList(prev, saved));
+          showToast(
+            'success',
+            `Firma predeterminada de ${saved.nombre} (${saved.cargo || area}) guardada en la base de datos.`
+          );
+        } catch (sqlErr: unknown) {
+          if (savedToFirestore) {
+            showToast(
+              'success',
+              `Firma predeterminada de ${cleanNombre} guardada en Firestore.`
+            );
+          } else {
+            throw sqlErr;
+          }
+        }
       } catch (err: unknown) {
         const msg =
           err instanceof Error
@@ -1064,7 +1174,7 @@ function MainApp() {
           area: 'ALMACEN',
           sig: cleanSig || { firmaTipo: 'draw', firmaImagen: '', firmaTexto: '' },
         });
-        setFirmantesDirectory((prev) => mergeFirmanteInList(prev, savedSql));
+        setSqlFirmantesDirectory((prev) => mergeFirmanteInList(prev, savedSql));
       } catch {
         // Continuar sincronización con Firestore
       }
@@ -1392,7 +1502,7 @@ function MainApp() {
     adminDraftSignerInitRef.current = false;
     adminClearedSigRef.current = false;
     adminSyncedToSqlRef.current = false;
-    setFirmantesDirectory([]);
+    setSqlFirmantesDirectory([]);
     setEditingActaId(null);
     setEditingOriginalRegistro(null);
     setOpenedReadOnly(false);

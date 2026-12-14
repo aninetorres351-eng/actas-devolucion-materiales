@@ -1,6 +1,43 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { firmantesPredeterminados, users } from './schema.ts';
+
+let ensureTablesPromise: Promise<void> | null = null;
+
+export async function ensureFirmantesTables(): Promise<void> {
+  if (!ensureTablesPromise) {
+    ensureTablesPromise = (async () => {
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS users (
+          id SERIAL PRIMARY KEY,
+          uid TEXT NOT NULL UNIQUE,
+          email TEXT NOT NULL,
+          created_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+      await db.execute(sql`
+        CREATE TABLE IF NOT EXISTS firmantes_predeterminados (
+          id SERIAL PRIMARY KEY,
+          nombre_key TEXT NOT NULL UNIQUE,
+          nombre TEXT NOT NULL,
+          cargo TEXT NOT NULL DEFAULT '',
+          area TEXT NOT NULL DEFAULT 'ALMACEN',
+          firma_tipo TEXT NOT NULL DEFAULT 'draw',
+          firma_imagen TEXT NOT NULL DEFAULT '',
+          firma_texto TEXT NOT NULL DEFAULT '',
+          updated_by_uid TEXT NOT NULL DEFAULT '',
+          updated_by_email TEXT NOT NULL DEFAULT '',
+          created_at TIMESTAMP DEFAULT NOW(),
+          updated_at TIMESTAMP DEFAULT NOW()
+        )
+      `);
+    })().catch((err) => {
+      ensureTablesPromise = null;
+      throw err;
+    });
+  }
+  await ensureTablesPromise;
+}
 
 export type SignerAreaValue = 'ALMACEN' | 'QAQC' | 'LOGISTICA';
 
@@ -24,6 +61,7 @@ export function normalizeSignerNameKey(rawName: string): string {
 
 export async function getOrCreateUser(uid: string, email: string) {
   try {
+    await ensureFirmantesTables();
     const result = await db
       .insert(users)
       .values({ uid, email })
@@ -41,6 +79,7 @@ export async function getOrCreateUser(uid: string, email: string) {
 
 export async function listFirmantes() {
   try {
+    await ensureFirmantesTables();
     return await db
       .select({
         id: firmantesPredeterminados.id,
@@ -67,6 +106,7 @@ export async function findFirmanteByName(rawNombre: string) {
   if (!key) return null;
 
   try {
+    await ensureFirmantesTables();
     const rows = await db
       .select({
         id: firmantesPredeterminados.id,
@@ -92,6 +132,7 @@ export async function findFirmanteByName(rawNombre: string) {
 }
 
 export async function upsertFirmante(input: UpsertFirmanteInput) {
+  await ensureFirmantesTables();
   const cleanNombre = input.nombre.trim().replace(/\s+/g, ' ');
   const nombreKey = normalizeSignerNameKey(cleanNombre);
   const cleanCargo = input.cargo.trim().replace(/\s+/g, ' ');

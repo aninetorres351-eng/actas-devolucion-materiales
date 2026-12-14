@@ -625,7 +625,7 @@ export function UsuariosRoles({
                   Mi Perfil y Firma Predeterminada (Administrador)
                 </h2>
                 <p className="text-xs text-[#EBF3FA]/80">
-                  Tu firma guardada se cargará automáticamente en el bloque ALMACEN SEPCON cada vez que generes una nueva acta.
+                  Tu firma guardada en Firestore se cargará automáticamente en tus actas y cada vez que cualquier usuario seleccione tu nombre en el desplegable de NOMBRE.
                 </p>
               </div>
             </div>
@@ -643,7 +643,7 @@ export function UsuariosRoles({
                 <p className="text-[11px] font-mono text-slate-500">{currentUserProfile.email}</p>
               )}
               <p className="text-[11px] text-slate-600 mt-1 max-w-md">
-                Los demás usuarios siempre verán el recuadro de firma vacío y deberán dibujar o subir su propia firma antes de guardar un acta.
+                Para los demás usuarios, los bloques de firma inician vacíos; al seleccionar «{currentUserProfile?.nombre || ADMIN_DEFAULT_NAME}» en NOMBRE (en Almacén Sepcon, QA/QC o Logística PPC), el sistema leerá tu firma de Firestore y la cargará automáticamente.
               </p>
             </div>
 

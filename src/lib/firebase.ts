@@ -8,37 +8,14 @@ import {
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 
-function readViteEnv(value: string | undefined, fallback: string): string {
-  const trimmed = value?.trim();
-  if (!trimmed || trimmed === 'undefined' || trimmed === 'null') {
-    return fallback;
-  }
-  return trimmed;
-}
-
 export const firebaseConfig = {
-  apiKey: readViteEnv(
-    import.meta.env.VITE_FIREBASE_API_KEY,
-    'AIzaSyB-KkxsDkXNwhCpL76j2p0gptLCSeuN5Y4'
-  ),
+  apiKey: 'AIzaSyB-KkxsDkXNwhCpL76j2p0gptLCSeuN5Y4',
   authDomain: 'actas-devolucion-materiales.firebaseapp.com',
   projectId: 'actas-devolucion-materiales',
-  storageBucket: readViteEnv(
-    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-    'actas-devolucion-materiales.firebasestorage.app'
-  ),
-  messagingSenderId: readViteEnv(
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-    '389780909488'
-  ),
-  appId: readViteEnv(
-    import.meta.env.VITE_FIREBASE_APP_ID,
-    '1:389780909488:web:c8aca119a5db3ed2037a75'
-  ),
-  measurementId: readViteEnv(
-    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
-    'G-9P01Y4RG99'
-  ),
+  storageBucket: 'actas-devolucion-materiales.firebasestorage.app',
+  messagingSenderId: '389780909488',
+  appId: '1:389780909488:web:c8aca119a5db3ed2037a75',
+  measurementId: 'G-9P01Y4RG99',
 };
 
 export const GOOGLE_REDIRECT_PENDING_KEY = 'ltorres_google_redirect_pending';
