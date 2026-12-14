@@ -1,6 +1,6 @@
 import { asc, eq } from 'drizzle-orm';
 import { db } from './index.ts';
-import { firmantes, users } from './schema.ts';
+import { firmantesPredeterminados, users } from './schema.ts';
 
 export type SignerAreaValue = 'ALMACEN' | 'QAQC' | 'LOGISTICA';
 
@@ -43,21 +43,21 @@ export async function listFirmantes() {
   try {
     return await db
       .select({
-        id: firmantes.id,
-        nombreKey: firmantes.nombreKey,
-        nombre: firmantes.nombre,
-        cargo: firmantes.cargo,
-        area: firmantes.area,
-        firmaTipo: firmantes.firmaTipo,
-        firmaImagen: firmantes.firmaImagen,
-        firmaTexto: firmantes.firmaTexto,
-        updatedByEmail: firmantes.updatedByEmail,
-        updatedAt: firmantes.updatedAt,
+        id: firmantesPredeterminados.id,
+        nombreKey: firmantesPredeterminados.nombreKey,
+        nombre: firmantesPredeterminados.nombre,
+        cargo: firmantesPredeterminados.cargo,
+        area: firmantesPredeterminados.area,
+        firmaTipo: firmantesPredeterminados.firmaTipo,
+        firmaImagen: firmantesPredeterminados.firmaImagen,
+        firmaTexto: firmantesPredeterminados.firmaTexto,
+        updatedByEmail: firmantesPredeterminados.updatedByEmail,
+        updatedAt: firmantesPredeterminados.updatedAt,
       })
-      .from(firmantes)
-      .orderBy(asc(firmantes.nombre));
+      .from(firmantesPredeterminados)
+      .orderBy(asc(firmantesPredeterminados.nombre));
   } catch (error) {
-    console.error('Database list firmantes failed:', error);
+    console.error('Database list firmantes_predeterminados failed:', error);
     throw new Error('Database query failed. Please try again later.', { cause: error });
   }
 }
@@ -69,19 +69,19 @@ export async function findFirmanteByName(rawNombre: string) {
   try {
     const rows = await db
       .select({
-        id: firmantes.id,
-        nombreKey: firmantes.nombreKey,
-        nombre: firmantes.nombre,
-        cargo: firmantes.cargo,
-        area: firmantes.area,
-        firmaTipo: firmantes.firmaTipo,
-        firmaImagen: firmantes.firmaImagen,
-        firmaTexto: firmantes.firmaTexto,
-        updatedByEmail: firmantes.updatedByEmail,
-        updatedAt: firmantes.updatedAt,
+        id: firmantesPredeterminados.id,
+        nombreKey: firmantesPredeterminados.nombreKey,
+        nombre: firmantesPredeterminados.nombre,
+        cargo: firmantesPredeterminados.cargo,
+        area: firmantesPredeterminados.area,
+        firmaTipo: firmantesPredeterminados.firmaTipo,
+        firmaImagen: firmantesPredeterminados.firmaImagen,
+        firmaTexto: firmantesPredeterminados.firmaTexto,
+        updatedByEmail: firmantesPredeterminados.updatedByEmail,
+        updatedAt: firmantesPredeterminados.updatedAt,
       })
-      .from(firmantes)
-      .where(eq(firmantes.nombreKey, key))
+      .from(firmantesPredeterminados)
+      .where(eq(firmantesPredeterminados.nombreKey, key))
       .limit(1);
 
     return rows[0] ?? null;
@@ -100,7 +100,7 @@ export async function upsertFirmante(input: UpsertFirmanteInput) {
 
   try {
     const result = await db
-      .insert(firmantes)
+      .insert(firmantesPredeterminados)
       .values({
         nombreKey,
         nombre: cleanNombre,
@@ -114,7 +114,7 @@ export async function upsertFirmante(input: UpsertFirmanteInput) {
         updatedAt: new Date(),
       })
       .onConflictDoUpdate({
-        target: firmantes.nombreKey,
+        target: firmantesPredeterminados.nombreKey,
         set: {
           nombre: cleanNombre,
           cargo: cleanCargo,
@@ -128,16 +128,16 @@ export async function upsertFirmante(input: UpsertFirmanteInput) {
         },
       })
       .returning({
-        id: firmantes.id,
-        nombreKey: firmantes.nombreKey,
-        nombre: firmantes.nombre,
-        cargo: firmantes.cargo,
-        area: firmantes.area,
-        firmaTipo: firmantes.firmaTipo,
-        firmaImagen: firmantes.firmaImagen,
-        firmaTexto: firmantes.firmaTexto,
-        updatedByEmail: firmantes.updatedByEmail,
-        updatedAt: firmantes.updatedAt,
+        id: firmantesPredeterminados.id,
+        nombreKey: firmantesPredeterminados.nombreKey,
+        nombre: firmantesPredeterminados.nombre,
+        cargo: firmantesPredeterminados.cargo,
+        area: firmantesPredeterminados.area,
+        firmaTipo: firmantesPredeterminados.firmaTipo,
+        firmaImagen: firmantesPredeterminados.firmaImagen,
+        firmaTexto: firmantesPredeterminados.firmaTexto,
+        updatedByEmail: firmantesPredeterminados.updatedByEmail,
+        updatedAt: firmantesPredeterminados.updatedAt,
       });
 
     return result[0];

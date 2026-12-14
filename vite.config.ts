@@ -23,7 +23,7 @@ export default defineConfig(() => {
           'icon-maskable-512x512.png',
         ],
         workbox: {
-          cacheId: 'actas-adb-pwa-v2',
+          cacheId: 'actas-adb-pwa-v3',
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,

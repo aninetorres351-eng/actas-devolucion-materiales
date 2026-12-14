@@ -7,7 +7,7 @@ export const users = pgTable('users', {
   createdAt: timestamp('created_at').defaultNow(),
 });
 
-export const firmantes = pgTable('firmantes', {
+export const firmantesPredeterminados = pgTable('firmantes_predeterminados', {
   id: serial('id').primaryKey(),
   nombreKey: text('nombre_key').notNull().unique(),
   nombre: text('nombre').notNull(),

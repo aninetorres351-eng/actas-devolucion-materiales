@@ -65,9 +65,7 @@ import {
   fetchAllFirmantesFromDb,
   lookupFirmanteInDb,
   mergeFirmanteInList,
-  readLocalFirmantesCache,
   saveFirmanteInDb,
-  writeLocalFirmantesCache,
 } from './lib/firmantesApi';
 import { AuthScreen, mapFirebaseAuthError } from './components/AuthScreen';
 import { ActaDocument } from './components/ActaDocument';
@@ -259,9 +257,7 @@ function MainApp() {
   );
   const [uploadingPluspetrolLogo, setUploadingPluspetrolLogo] = useState(false);
   const [savingDefaultSignature, setSavingDefaultSignature] = useState(false);
-  const [firmantesDirectory, setFirmantesDirectory] = useState<FirmanteRecord[]>(() =>
-    readLocalFirmantesCache()
-  );
+  const [firmantesDirectory, setFirmantesDirectory] = useState<FirmanteRecord[]>([]);
   const [savingSignerArea, setSavingSignerArea] = useState<SignerArea | null>(null);
 
   // Evita volver a autocompletar si el admin limpió o cambió manualmente el firmante en el borrador actual
@@ -605,7 +601,7 @@ function MainApp() {
         let list = await fetchAllFirmantesFromDb();
         if (cancelled) return;
 
-        // Migrar firma predeterminada existente del admin desde perfil/localStorage si aún no está en Cloud SQL
+        // Migrar firma predeterminada existente del admin desde perfil si aún no está en firmantes_predeterminados
         if (
           userProfile.rol === 'admin' &&
           !adminSyncedToSqlRef.current &&
@@ -627,7 +623,6 @@ function MainApp() {
               });
               if (cancelled) return;
               list = mergeFirmanteInList(list, synced);
-              writeLocalFirmantesCache(list);
             } catch {
               // Se reintentará en el próximo guardado
             }
@@ -637,8 +632,15 @@ function MainApp() {
         }
 
         setFirmantesDirectory(list);
-      } catch {
-        // Mantener el respaldo local mientras se restablece la conexión
+      } catch (err: unknown) {
+        if (!cancelled) {
+          showToast(
+            'error',
+            err instanceof Error
+              ? err.message
+              : 'No se pudo cargar el catálogo de firmantes desde la base de datos.'
+          );
+        }
       }
     };
 
@@ -953,15 +955,14 @@ function MainApp() {
       try {
         const found = await lookupFirmanteInDb(nombre);
         if (found) {
-          setFirmantesDirectory((prev) => {
-            const next = mergeFirmanteInList(prev, found);
-            writeLocalFirmantesCache(next);
-            return next;
-          });
+          setFirmantesDirectory((prev) => mergeFirmanteInList(prev, found));
           return found;
         }
-      } catch {
-        // Consultar respaldo en memoria/cache si hay error de red
+      } catch (err: unknown) {
+        showToast(
+          'error',
+          err instanceof Error ? err.message : 'Error al consultar la firma en la base de datos.'
+        );
       }
 
       return (
@@ -1001,11 +1002,7 @@ function MainApp() {
           sig,
         });
 
-        setFirmantesDirectory((prev) => {
-          const next = mergeFirmanteInList(prev, saved);
-          writeLocalFirmantesCache(next);
-          return next;
-        });
+        setFirmantesDirectory((prev) => mergeFirmanteInList(prev, saved));
 
         if (
           isAdmin &&
@@ -1067,11 +1064,7 @@ function MainApp() {
           area: 'ALMACEN',
           sig: cleanSig || { firmaTipo: 'draw', firmaImagen: '', firmaTexto: '' },
         });
-        setFirmantesDirectory((prev) => {
-          const next = mergeFirmanteInList(prev, savedSql);
-          writeLocalFirmantesCache(next);
-          return next;
-        });
+        setFirmantesDirectory((prev) => mergeFirmanteInList(prev, savedSql));
       } catch {
         // Continuar sincronización con Firestore
       }
@@ -1398,6 +1391,8 @@ function MainApp() {
     await signOut(auth);
     adminDraftSignerInitRef.current = false;
     adminClearedSigRef.current = false;
+    adminSyncedToSqlRef.current = false;
+    setFirmantesDirectory([]);
     setEditingActaId(null);
     setEditingOriginalRegistro(null);
     setOpenedReadOnly(false);

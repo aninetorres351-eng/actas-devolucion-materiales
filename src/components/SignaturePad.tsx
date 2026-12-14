@@ -209,6 +209,7 @@ export function SignatureBlock({
       localRecord,
       localOption?.cargo || ''
     );
+    latestValueRef.current = immediateValue;
     onChange(immediateValue);
 
     if (!onLookupSignerByName) return;
@@ -221,13 +222,13 @@ export function SignatureBlock({
       if (normalizeSignerNameKey(latestValueRef.current.nombre) !== nextKey) return;
 
       if (remoteRecord) {
-        onChange(
-          applyRecordToSignature(
-            latestValueRef.current,
-            remoteRecord,
-            localOption?.cargo || latestValueRef.current.cargo
-          )
+        const hydrated = applyRecordToSignature(
+          latestValueRef.current,
+          remoteRecord,
+          localOption?.cargo || latestValueRef.current.cargo
         );
+        latestValueRef.current = hydrated;
+        onChange(hydrated);
       }
     } finally {
       if (activeLookupTokenRef.current === token) {
