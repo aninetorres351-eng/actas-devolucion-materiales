@@ -22,6 +22,7 @@ import {
   FilePlus2,
   History,
   Info,
+  KeyRound,
   Loader2,
   LogOut,
   Trash2,
@@ -60,7 +61,15 @@ import {
   compressLogoToDataUrl,
   hydrateActaAttachments,
   stripBase64FromMetadata,
+  uploadLogoDataUrlIfConfigured,
+  uploadSignatureDataUrlIfConfigured,
 } from './lib/attachmentHelpers';
+import {
+  type CloudinaryConfig,
+  getActiveCloudinaryConfig,
+  isCloudinaryConfigured,
+  setActiveCloudinaryConfig,
+} from './lib/cloudinary';
 import {
   fetchAllFirmantesFromDb,
   lookupFirmanteInDb,
@@ -69,6 +78,7 @@ import {
 } from './lib/firmantesApi';
 import { AuthScreen, mapFirebaseAuthError } from './components/AuthScreen';
 import { ActaDocument } from './components/ActaDocument';
+import { ChangePasswordModal } from './components/ChangePasswordModal';
 import { HistorialActas } from './components/HistorialActas';
 import { PapeleraActas } from './components/PapeleraActas';
 import { UsuariosRoles } from './components/UsuariosRoles';
@@ -157,6 +167,28 @@ function hasPersistedFirebaseSession(): boolean {
 const LOCAL_LOGO_KEY = 'ltorres_custom_logo_v1';
 const LOCAL_PLUSPETROL_LOGO_KEY = 'ltorres_pluspetrol_logo_v1';
 const getLocalDefaultSigKey = (uid: string) => `ltorres_default_sig_${uid}`;
+const getLocalPasswordChangedKey = (uid: string) => `ltorres_pw_changed_${uid}`;
+
+function hasLocalPasswordChanged(uid: string): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(getLocalPasswordChangedKey(uid)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setLocalPasswordChanged(uid: string, cleared: boolean): void {
+  try {
+    if (typeof window === 'undefined') return;
+    if (cleared) {
+      window.localStorage.setItem(getLocalPasswordChangedKey(uid), '1');
+    } else {
+      window.localStorage.removeItem(getLocalPasswordChangedKey(uid));
+    }
+  } catch {
+    // Ignorar error de localStorage
+  }
+}
 
 function readLocalLogo(): string | null {
   try {
@@ -215,6 +247,12 @@ function isPermissionDeniedError(err: unknown): boolean {
 }
 
 function normalizeUserProfile(raw: UserProfile, allowLocalFallback = true): UserProfile {
+  const requiresPwChange =
+    raw.requiereCambioClave === true && !(allowLocalFallback && hasLocalPasswordChanged(raw.id));
+  if (raw.requiereCambioClave === false && allowLocalFallback) {
+    setLocalPasswordChanged(raw.id, false);
+  }
+
   if (raw.rol === 'admin') {
     const localSig =
       allowLocalFallback && !hasSignatureData(raw.firma_predeterminada)
@@ -224,12 +262,16 @@ function normalizeUserProfile(raw: UserProfile, allowLocalFallback = true): User
       ...raw,
       nombre: ADMIN_DEFAULT_NAME,
       cargo: raw.cargo?.trim() || ADMIN_DEFAULT_CARGO,
+      requiereCambioClave: requiresPwChange,
       firma_predeterminada: hasSignatureData(raw.firma_predeterminada)
         ? raw.firma_predeterminada
         : localSig || null,
     };
   }
-  return raw;
+  return {
+    ...raw,
+    requiereCambioClave: requiresPwChange,
+  };
 }
 
 function MainApp() {
@@ -257,6 +299,11 @@ function MainApp() {
     readLocalPluspetrolLogo()
   );
   const [uploadingPluspetrolLogo, setUploadingPluspetrolLogo] = useState(false);
+  const [cloudinaryConfig, setCloudinaryConfig] = useState<CloudinaryConfig>(() =>
+    getActiveCloudinaryConfig()
+  );
+  const [savingCloudinaryConfig, setSavingCloudinaryConfig] = useState(false);
+  const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
   const [savingDefaultSignature, setSavingDefaultSignature] = useState(false);
   const [sqlFirmantesDirectory, setSqlFirmantesDirectory] = useState<FirmanteRecord[]>([]);
   const [savingSignerArea, setSavingSignerArea] = useState<SignerArea | null>(null);
@@ -340,7 +387,10 @@ function MainApp() {
             id: user.uid,
             nombre: preData.nombre || displayName,
             email: cleanEmail,
+            ...(preData.cargo ? { cargo: preData.cargo } : {}),
             rol: preData.rol,
+            ...(preData.requiereCambioClave === true ? { requiereCambioClave: true } : {}),
+            ...(preData.firma_predeterminada ? { firma_predeterminada: preData.firma_predeterminada } : {}),
             created_at: preData.created_at || new Date().toISOString(),
           };
           try {
@@ -349,10 +399,28 @@ function MainApp() {
               await deleteDoc(doc(db, PERFILES_COLLECTION, preDoc.id));
             }
           } catch (err) {
-            handleFirestoreError(err, OperationType.WRITE, `${PERFILES_COLLECTION}/${user.uid}`);
+            if (isPermissionDeniedError(err)) {
+              const legacyProfile: UserProfile = {
+                id: user.uid,
+                nombre: preData.nombre || displayName,
+                email: cleanEmail,
+                rol: preData.rol,
+                created_at: migratedProfile.created_at,
+              };
+              try {
+                await setDoc(userDocRef, legacyProfile);
+                if (preDoc.id !== user.uid) {
+                  await deleteDoc(doc(db, PERFILES_COLLECTION, preDoc.id));
+                }
+              } catch (retryErr) {
+                handleFirestoreError(retryErr, OperationType.WRITE, `${PERFILES_COLLECTION}/${user.uid}`);
+              }
+            } else {
+              handleFirestoreError(err, OperationType.WRITE, `${PERFILES_COLLECTION}/${user.uid}`);
+            }
           }
 
-          setUserProfile(migratedProfile);
+          setUserProfile(normalizeUserProfile(migratedProfile));
           setAuthError(null);
           if (migratedProfile.rol === 'lector') {
             setActiveTab('historial');
@@ -505,7 +573,7 @@ function MainApp() {
     return () => unsubscribe();
   }, [firebaseUser, userProfile]);
 
-  // Cargar logo dinámico global en tiempo real desde Firestore (sistema/configuracion)
+  // Cargar logo dinámico y credenciales Cloudinary en tiempo real desde Firestore (sistema/configuracion)
   useEffect(() => {
     if (!firebaseUser || !userProfile) return;
 
@@ -517,6 +585,8 @@ function MainApp() {
           const data = snap.data() as {
             logoDataUrl?: string;
             pluspetrolLogoDataUrl?: string;
+            cloudinaryCloudName?: string;
+            cloudinaryUploadPreset?: string;
           };
           const remoteLogo =
             typeof data.logoDataUrl === 'string' && data.logoDataUrl.trim()
@@ -528,6 +598,18 @@ function MainApp() {
               ? data.pluspetrolLogoDataUrl.trim()
               : null;
           setCustomPluspetrolLogoUrl(remotePluspetrolLogo);
+
+          if (
+            typeof data.cloudinaryCloudName === 'string' ||
+            typeof data.cloudinaryUploadPreset === 'string'
+          ) {
+            const syncedCloud = setActiveCloudinaryConfig({
+              cloudName: data.cloudinaryCloudName || '',
+              uploadPreset: data.cloudinaryUploadPreset || '',
+            });
+            setCloudinaryConfig(syncedCloud);
+          }
+
           try {
             if (remoteLogo) {
               window.localStorage.setItem(LOCAL_LOGO_KEY, remoteLogo);
@@ -839,9 +921,13 @@ function MainApp() {
     setUploadingLogo(true);
     try {
       const optimized = await compressLogoToDataUrl(file);
-      setCustomLogoUrl(optimized.dataUrl);
+      const uploadedLogo = await uploadLogoDataUrlIfConfigured(
+        optimized.dataUrl,
+        optimized.fileName
+      );
+      setCustomLogoUrl(uploadedLogo.url);
       try {
-        window.localStorage.setItem(LOCAL_LOGO_KEY, optimized.dataUrl);
+        window.localStorage.setItem(LOCAL_LOGO_KEY, uploadedLogo.url);
       } catch {
         // Ignorar cuota local
       }
@@ -850,7 +936,7 @@ function MainApp() {
         await setDoc(
           doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID),
           {
-            logoDataUrl: optimized.dataUrl,
+            logoDataUrl: uploadedLogo.url,
             logoName: optimized.fileName,
             updated_at: new Date().toISOString(),
             updated_by: firebaseUser?.email || '',
@@ -859,7 +945,9 @@ function MainApp() {
         );
         showToast(
           'success',
-          'Logo principal actualizado en Cloud Firestore. Se mostrará en todas las actas y vistas previas.'
+          uploadedLogo.storageMode === 'cloudinary'
+            ? 'Logo principal subido a Cloudinary y guardado en Firestore.'
+            : 'Logo principal actualizado en Cloud Firestore. Se mostrará en todas las actas y vistas previas.'
         );
       } catch (err) {
         if (isPermissionDeniedError(err)) {
@@ -924,9 +1012,13 @@ function MainApp() {
     setUploadingPluspetrolLogo(true);
     try {
       const optimized = await compressLogoToDataUrl(file);
-      setCustomPluspetrolLogoUrl(optimized.dataUrl);
+      const uploadedLogo = await uploadLogoDataUrlIfConfigured(
+        optimized.dataUrl,
+        `pluspetrol_${optimized.fileName}`
+      );
+      setCustomPluspetrolLogoUrl(uploadedLogo.url);
       try {
-        window.localStorage.setItem(LOCAL_PLUSPETROL_LOGO_KEY, optimized.dataUrl);
+        window.localStorage.setItem(LOCAL_PLUSPETROL_LOGO_KEY, uploadedLogo.url);
       } catch {
         // Ignorar cuota local
       }
@@ -935,7 +1027,7 @@ function MainApp() {
         await setDoc(
           doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID),
           {
-            pluspetrolLogoDataUrl: optimized.dataUrl,
+            pluspetrolLogoDataUrl: uploadedLogo.url,
             pluspetrolLogoName: optimized.fileName,
             updated_at: new Date().toISOString(),
             updated_by: firebaseUser?.email || '',
@@ -944,7 +1036,9 @@ function MainApp() {
         );
         showToast(
           'success',
-          'Logo de Pluspetrol actualizado en Cloud Firestore para todas las actas y PDFs.'
+          uploadedLogo.storageMode === 'cloudinary'
+            ? 'Logo de Pluspetrol subido a Cloudinary y guardado en Firestore.'
+            : 'Logo de Pluspetrol actualizado en Cloud Firestore para todas las actas y PDFs.'
         );
       } catch (err) {
         if (isPermissionDeniedError(err)) {
@@ -1005,6 +1099,50 @@ function MainApp() {
       );
     } finally {
       setUploadingPluspetrolLogo(false);
+    }
+  };
+
+  const handleSaveCloudinaryConfig = async (nextConfig: CloudinaryConfig) => {
+    if (!isAdmin) return;
+    setSavingCloudinaryConfig(true);
+    try {
+      const effective = setActiveCloudinaryConfig(nextConfig);
+      setCloudinaryConfig(effective);
+
+      try {
+        await setDoc(
+          doc(db, SISTEMA_COLLECTION, CONFIG_DOC_ID),
+          {
+            cloudinaryCloudName: nextConfig.cloudName.trim(),
+            cloudinaryUploadPreset: nextConfig.uploadPreset.trim(),
+            updated_at: new Date().toISOString(),
+            updated_by: firebaseUser?.email || '',
+          },
+          { merge: true }
+        );
+        showToast(
+          isCloudinaryConfigured(effective) ? 'success' : 'info',
+          isCloudinaryConfigured(effective)
+            ? 'Configuración de Cloudinary guardada y sincronizada en Firestore para todos los usuarios.'
+            : 'Credenciales de Cloudinary limpiadas. Se usará el almacenamiento de respaldo en Firestore.'
+        );
+      } catch (err) {
+        if (isPermissionDeniedError(err)) {
+          showToast(
+            'info',
+            'Configuración de Cloudinary guardada en este navegador. Actualiza firestore.rules en Firebase Console para sincronizarla entre dispositivos.'
+          );
+        } else {
+          throw err;
+        }
+      }
+    } catch (err: unknown) {
+      showToast(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo guardar la configuración de Cloudinary.'
+      );
+    } finally {
+      setSavingCloudinaryConfig(false);
     }
   };
 
@@ -1089,6 +1227,19 @@ function MainApp() {
 
       setSavingSignerArea(area);
       try {
+        const uploadedImage =
+          sig.firmaTipo === 'draw' && sig.firmaImagen
+            ? await uploadSignatureDataUrlIfConfigured(
+                sig.firmaImagen,
+                `firma_${normalizeSignerNameKey(cleanNombre) || 'firmante'}.png`
+              )
+            : '';
+        const resolvedSig: DefaultSignature = {
+          firmaTipo: sig.firmaTipo,
+          firmaImagen: sig.firmaTipo === 'draw' ? uploadedImage : '',
+          firmaTexto: sig.firmaTipo === 'text' ? sig.firmaTexto.trim() : '',
+        };
+
         const isSavingAdminDefault =
           isAdmin &&
           normalizeSignerNameKey(cleanNombre) === normalizeSignerNameKey(ADMIN_DEFAULT_NAME);
@@ -1096,13 +1247,13 @@ function MainApp() {
         let savedToFirestore = false;
         if (isSavingAdminDefault) {
           adminClearedSigRef.current = false;
-          writeLocalDefaultSignature(userProfile.id, sig);
-          setUserProfile((prev) => (prev ? { ...prev, firma_predeterminada: sig } : prev));
+          writeLocalDefaultSignature(userProfile.id, resolvedSig);
+          setUserProfile((prev) => (prev ? { ...prev, firma_predeterminada: resolvedSig } : prev));
           try {
             await updateDoc(doc(db, PERFILES_COLLECTION, userProfile.id), {
               nombre: userProfile.nombre || ADMIN_DEFAULT_NAME,
               cargo: cargo.trim() || userProfile.cargo || ADMIN_DEFAULT_CARGO,
-              firma_predeterminada: sig,
+              firma_predeterminada: resolvedSig,
             });
             savedToFirestore = true;
           } catch {
@@ -1115,7 +1266,7 @@ function MainApp() {
             nombre: cleanNombre,
             cargo: cargo.trim(),
             area,
-            sig,
+            sig: resolvedSig,
           });
           setSqlFirmantesDirectory((prev) => mergeFirmanteInList(prev, saved));
           showToast(
@@ -1149,11 +1300,15 @@ function MainApp() {
     if (!isAdmin || !userProfile) return;
     setSavingDefaultSignature(true);
     try {
+      const uploadedImage =
+        sig && hasSignatureData(sig) && sig.firmaTipo === 'draw' && sig.firmaImagen
+          ? await uploadSignatureDataUrlIfConfigured(sig.firmaImagen, 'firma_admin.png')
+          : '';
       const cleanSig: DefaultSignature | null =
         sig && hasSignatureData(sig)
           ? {
               firmaTipo: sig.firmaTipo,
-              firmaImagen: sig.firmaTipo === 'draw' ? sig.firmaImagen : '',
+              firmaImagen: sig.firmaTipo === 'draw' ? uploadedImage : '',
               firmaTexto: sig.firmaTipo === 'text' ? sig.firmaTexto.trim() : '',
             }
           : null;
@@ -1503,12 +1658,41 @@ function MainApp() {
     adminClearedSigRef.current = false;
     adminSyncedToSqlRef.current = false;
     setSqlFirmantesDirectory([]);
+    setShowChangePasswordModal(false);
     setEditingActaId(null);
     setEditingOriginalRegistro(null);
     setOpenedReadOnly(false);
     setFirebaseUser(null);
     setUserProfile(null);
     setActa(createDefaultActa());
+  };
+
+  const handlePasswordChangeSuccess = async () => {
+    if (!userProfile) return;
+    const wasMandatory = userProfile.requiereCambioClave === true;
+    setLocalPasswordChanged(userProfile.id, true);
+
+    try {
+      await updateDoc(doc(db, PERFILES_COLLECTION, userProfile.id), {
+        requiereCambioClave: false,
+      });
+    } catch (err) {
+      if (!isPermissionDeniedError(err)) {
+        showToast(
+          'info',
+          'Contraseña actualizada en Firebase Auth, pero no se pudo actualizar tu perfil en Firestore.'
+        );
+      }
+    }
+
+    setUserProfile((prev) => (prev ? { ...prev, requiereCambioClave: false } : prev));
+    setShowChangePasswordModal(false);
+    showToast(
+      'success',
+      wasMandatory
+        ? 'Contraseña personal guardada. Ya puedes usar el sistema con normalidad.'
+        : 'Tu contraseña ha sido actualizada correctamente.'
+    );
   };
 
   if (authLoading) {
@@ -1573,6 +1757,16 @@ function MainApp() {
               {userProfile.nombre ? userProfile.nombre.split(' ')[0] : roleBadgeLabel} · {roleBadgeLabel}
             </span>
             <PWAInstallButton variant="header" />
+            <button
+              type="button"
+              onClick={() => setShowChangePasswordModal(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-semibold bg-white/10 hover:bg-white/20 text-white rounded transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Cambiar tu contraseña personal"
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Cambiar clave</span>
+              <span className="sm:hidden">Clave</span>
+            </button>
             <button
               type="button"
               onClick={handleSignOut}
@@ -1709,6 +1903,9 @@ function MainApp() {
             currentUserProfile={userProfile}
             savingDefaultSignature={savingDefaultSignature}
             onSaveDefaultSignature={handleSaveDefaultSignature}
+            cloudinaryConfig={cloudinaryConfig}
+            savingCloudinaryConfig={savingCloudinaryConfig}
+            onSaveCloudinaryConfig={handleSaveCloudinaryConfig}
             onNotify={showToast}
           />
         ) : activeTab === 'papelera' && isAdmin ? (
@@ -1767,6 +1964,21 @@ function MainApp() {
           />
         )}
       </main>
+
+      {(userProfile.requiereCambioClave === true || showChangePasswordModal) && (
+        <ChangePasswordModal
+          firebaseUser={firebaseUser}
+          userEmail={firebaseUser.email || userProfile.email || ''}
+          userName={userProfile.nombre}
+          mandatory={userProfile.requiereCambioClave === true}
+          onClose={
+            userProfile.requiereCambioClave === true
+              ? undefined
+              : () => setShowChangePasswordModal(false)
+          }
+          onSuccess={handlePasswordChangeSuccess}
+        />
+      )}
     </div>
   );
 }

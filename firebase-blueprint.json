@@ -10,6 +10,7 @@
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "cargo": { "type": "string", "maxLength": 120 },
         "rol": { "type": "string", "enum": ["admin", "editor", "lector"] },
+        "requiereCambioClave": { "type": "boolean", "description": "Indica si el usuario debe cambiar su contraseña temporal al iniciar sesión" },
         "firma_predeterminada": { "type": "object", "description": "Firma predeterminada del administrador" },
         "created_at": { "type": "string", "description": "Marca temporal de creación" }
       },
@@ -73,11 +74,15 @@
     },
     "SistemaConfiguracion": {
       "title": "SistemaConfiguracion",
-      "description": "Configuración global del sistema (logo dinámico del acta en Base64).",
+      "description": "Configuración global del sistema (logos dinámicos y credenciales Cloudinary).",
       "type": "object",
       "properties": {
         "logoDataUrl": { "type": "string", "maxLength": 350000 },
         "logoName": { "type": "string", "maxLength": 200 },
+        "pluspetrolLogoDataUrl": { "type": "string", "maxLength": 350000 },
+        "pluspetrolLogoName": { "type": "string", "maxLength": 200 },
+        "cloudinaryCloudName": { "type": "string", "maxLength": 120 },
+        "cloudinaryUploadPreset": { "type": "string", "maxLength": 120 },
         "updated_at": { "type": "string", "maxLength": 60 },
         "updated_by": { "type": "string", "maxLength": 160 }
       }

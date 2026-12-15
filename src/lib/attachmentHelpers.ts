@@ -15,6 +15,7 @@ import {
   OperationType,
 } from './firebase';
 import type { ActaAdjuntoDoc, ActaDevolucion, ActaFoto, ActaPdf } from '../types/acta';
+import { isCloudinaryConfigured, uploadImageToCloudinary } from './cloudinary';
 
 // Límites estrictos para plan gratuito Firestore Spark (máx 1 MiB/documento)
 const MAX_IMAGE_WIDTH = 1000;
@@ -299,8 +300,38 @@ export async function readPdfAsDataUrl(file: File): Promise<{
 }
 
 /**
- * Guarda un adjunto (foto o PDF en Base64) dentro de la subcolección
- * actas_devolucion/{actaId}/adjuntos/{adjuntoId} en Cloud Firestore.
+ * Sube una firma en Data URL Base64 a Cloudinary si está configurado; de lo contrario conserva el Data URL.
+ */
+export async function uploadSignatureDataUrlIfConfigured(
+  dataUrl: string,
+  fileName = 'firma_digital.png'
+): Promise<string> {
+  const clean = (dataUrl || '').trim();
+  if (!clean || !clean.startsWith('data:image/')) return clean;
+  if (!isCloudinaryConfigured()) return clean;
+  const uploaded = await uploadImageToCloudinary(clean, { fileName });
+  return uploaded.secureUrl;
+}
+
+/**
+ * Sube un logo optimizado a Cloudinary si está configurado; de lo contrario devuelve su Data URL.
+ */
+export async function uploadLogoDataUrlIfConfigured(
+  dataUrl: string,
+  fileName = 'logo_corporativo.png'
+): Promise<{ url: string; storageMode: 'cloudinary' | 'firestore' }> {
+  const clean = (dataUrl || '').trim();
+  if (!clean || !clean.startsWith('data:image/') || !isCloudinaryConfigured()) {
+    return { url: clean, storageMode: 'firestore' };
+  }
+  const uploaded = await uploadImageToCloudinary(clean, { fileName });
+  return { url: uploaded.secureUrl, storageMode: 'cloudinary' };
+}
+
+/**
+ * Guarda un adjunto:
+ * - Si kind === 'foto' y Cloudinary está configurado, comprime y sube la foto a Cloudinary devolviendo su secure_url para guardarla en el documento del acta en Firestore.
+ * - Si no está configurado Cloudinary o kind === 'pdf', guarda en la subcolección actas_devolucion/{actaId}/adjuntos/{adjuntoId} en Cloud Firestore.
  */
 export async function saveActaAttachmentToFirestore(
   actaId: string,
@@ -313,7 +344,7 @@ export async function saveActaAttachmentToFirestore(
   size: number;
   type: string;
   uploadedAt: string;
-  storageMode: 'firestore';
+  storageMode: 'cloudinary' | 'firestore';
 }> {
   const adjuntoId = crypto.randomUUID();
   const uploadedAt = new Date().toISOString();
@@ -329,6 +360,19 @@ export async function saveActaAttachmentToFirestore(
     dataUrl = compressed.dataUrl;
     size = compressed.size;
     type = compressed.type;
+
+    if (isCloudinaryConfigured()) {
+      const cloudRes = await uploadImageToCloudinary(dataUrl, { fileName: name });
+      return {
+        id: adjuntoId,
+        name,
+        url: cloudRes.secureUrl,
+        size: cloudRes.bytes || size,
+        type,
+        uploadedAt,
+        storageMode: 'cloudinary',
+      };
+    }
   } else {
     const pdfRes = await readPdfAsDataUrl(file);
     name = pdfRes.fileName;
@@ -472,15 +516,19 @@ export function stripBase64FromMetadata(
   pdfs: ActaPdf[]
 ): { fotos: ActaFoto[]; pdfs: ActaPdf[] } {
   return {
-    fotos: fotos.map((f) => ({
-      id: f.id,
-      name: f.name,
-      url: f.url && !f.url.startsWith('data:') ? f.url : '',
-      size: f.size,
-      type: f.type,
-      uploadedAt: f.uploadedAt,
-      storageMode: f.storageMode || 'firestore',
-    })),
+    fotos: fotos.map((f) => {
+      const hasRemoteUrl = Boolean(f.url && !f.url.startsWith('data:'));
+      return {
+        id: f.id,
+        name: f.name,
+        url: hasRemoteUrl ? f.url : '',
+        size: f.size,
+        type: f.type,
+        uploadedAt: f.uploadedAt,
+        storageMode:
+          f.storageMode || (hasRemoteUrl ? 'cloudinary' : 'firestore'),
+      };
+    }),
     pdfs: pdfs.map((p) => ({
       id: p.id,
       name: p.name,

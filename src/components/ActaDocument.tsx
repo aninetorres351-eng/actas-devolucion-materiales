@@ -281,9 +281,12 @@ export function ActaDocument({
         id: targetActaId,
         fotos: [...acta.fotos, ...uploaded],
       });
+      const cloudinaryCount = uploaded.filter((u) => u.storageMode === 'cloudinary').length;
       onNotify(
         'success',
-        `${uploaded.length} fotografía(s) comprimida(s) (< 120 KB) y guardada(s) en Cloud Firestore.`
+        cloudinaryCount > 0
+          ? `${uploaded.length} fotografía(s) subida(s) a Cloudinary y vinculada(s) en Firestore.`
+          : `${uploaded.length} fotografía(s) comprimida(s) (< 120 KB) y guardada(s) en Cloud Firestore.`
       );
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error al procesar fotografías.';
@@ -1378,6 +1381,7 @@ export function ActaDocument({
                         <img
                           src={foto.url}
                           alt={foto.name}
+                          crossOrigin={foto.url.startsWith('http') ? 'anonymous' : undefined}
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
@@ -1747,6 +1751,7 @@ export function ActaDocument({
             <img
               src={previewPhoto.url}
               alt={previewPhoto.name}
+              crossOrigin={previewPhoto.url.startsWith('http') ? 'anonymous' : undefined}
               referrerPolicy="no-referrer"
               className="max-h-[82vh] w-auto object-contain rounded"
             />

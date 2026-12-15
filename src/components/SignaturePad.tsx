@@ -22,7 +22,10 @@ import {
   type SignatureData,
   type SignerArea,
 } from '../types/acta';
-import { compressSignatureImageToDataUrl } from '../lib/attachmentHelpers';
+import {
+  compressSignatureImageToDataUrl,
+  uploadSignatureDataUrlIfConfigured,
+} from '../lib/attachmentHelpers';
 
 interface MergedSignerOption {
   nombreKey: string;
@@ -341,6 +344,8 @@ export function SignatureBlock({
                 <img
                   src={value.firmaImagen}
                   alt={`Firma ${title}`}
+                  crossOrigin={value.firmaImagen.startsWith('http') ? 'anonymous' : undefined}
+                  referrerPolicy="no-referrer"
                   className="max-h-12 max-w-full object-contain"
                 />
               ) : value.firmaTipo === 'text' && value.firmaTexto.trim() ? (
@@ -554,6 +559,8 @@ export function SignaturePadModal({
   const [uploadedImg, setUploadedImg] = useState(initialValue.firmaImagen || '');
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [savingModal, setSavingModal] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saveAsDefault, setSaveAsDefault] = useState(defaultCheckedSaveDefault);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -580,6 +587,9 @@ export function SignaturePadModal({
 
     if (initialValue.firmaImagen) {
       const img = new Image();
+      if (initialValue.firmaImagen.startsWith('http')) {
+        img.crossOrigin = 'anonymous';
+      }
       img.onload = () => {
         const ratio = Math.min(rect.width / img.width, rect.height / img.height, 1);
         const drawW = img.width * ratio;
@@ -662,39 +672,57 @@ export function SignaturePadModal({
     }
   };
 
-  const handleConfirm = () => {
-    if (mode === 'draw') {
-      const canvas = canvasRef.current;
-      const dataUrl = canvas && hasDrawnRef.current ? canvas.toDataURL('image/png') : '';
-      void onSave(
-        {
-          ...initialValue,
-          firmaTipo: 'draw',
-          firmaImagen: dataUrl,
-          firmaTexto: '',
-        },
-        saveAsDefault
+  const handleConfirm = async () => {
+    if (savingModal) return;
+    setSaveError(null);
+    setSavingModal(true);
+    try {
+      if (mode === 'draw') {
+        const canvas = canvasRef.current;
+        const rawDataUrl =
+          canvas && hasDrawnRef.current ? canvas.toDataURL('image/png') : '';
+        const finalImg = rawDataUrl
+          ? await uploadSignatureDataUrlIfConfigured(rawDataUrl, 'firma_dibujada.png')
+          : '';
+        await onSave(
+          {
+            ...initialValue,
+            firmaTipo: 'draw',
+            firmaImagen: finalImg,
+            firmaTexto: '',
+          },
+          saveAsDefault
+        );
+      } else if (mode === 'upload') {
+        const finalImg = uploadedImg
+          ? await uploadSignatureDataUrlIfConfigured(uploadedImg, 'firma_subida.png')
+          : '';
+        await onSave(
+          {
+            ...initialValue,
+            firmaTipo: 'draw',
+            firmaImagen: finalImg,
+            firmaTexto: '',
+          },
+          saveAsDefault
+        );
+      } else {
+        await onSave(
+          {
+            ...initialValue,
+            firmaTipo: 'text',
+            firmaImagen: '',
+            firmaTexto: typedText.trim(),
+          },
+          saveAsDefault
+        );
+      }
+    } catch (err: unknown) {
+      setSaveError(
+        err instanceof Error ? err.message : 'No se pudo procesar o subir la firma.'
       );
-    } else if (mode === 'upload') {
-      void onSave(
-        {
-          ...initialValue,
-          firmaTipo: 'draw',
-          firmaImagen: uploadedImg,
-          firmaTexto: '',
-        },
-        saveAsDefault
-      );
-    } else {
-      void onSave(
-        {
-          ...initialValue,
-          firmaTipo: 'text',
-          firmaImagen: '',
-          firmaTexto: typedText.trim(),
-        },
-        saveAsDefault
-      );
+    } finally {
+      setSavingModal(false);
     }
   };
 
@@ -802,6 +830,8 @@ export function SignaturePadModal({
                   <img
                     src={uploadedImg}
                     alt="Vista previa de firma cargada"
+                    crossOrigin={uploadedImg.startsWith('http') ? 'anonymous' : undefined}
+                    referrerPolicy="no-referrer"
                     className="max-h-32 max-w-full object-contain"
                   />
                 ) : (
@@ -876,6 +906,12 @@ export function SignaturePadModal({
             </label>
           )}
 
+          {saveError && (
+            <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded px-2.5 py-1.5">
+              {saveError}
+            </p>
+          )}
+
           <p className="text-[11px] text-slate-500">
             Al guardar la firma se registrará automáticamente la fecha y hora exacta (DD/MM/AAAA HH:MM AM/PM).
           </p>
@@ -883,18 +919,24 @@ export function SignaturePadModal({
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
             <button
               type="button"
+              disabled={savingModal}
               onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 rounded-md transition-colors cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="button"
-              onClick={handleConfirm}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#003366] hover:bg-[#004488] rounded-md transition-colors cursor-pointer"
+              disabled={savingModal}
+              onClick={() => void handleConfirm()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#003366] hover:bg-[#004488] disabled:opacity-60 rounded-md transition-colors cursor-pointer"
             >
-              <Check className="w-3.5 h-3.5" />
-              {confirmLabel}
+              {savingModal ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Check className="w-3.5 h-3.5" />
+              )}
+              {savingModal ? 'Subiendo firma...' : confirmLabel}
             </button>
           </div>
         </div>

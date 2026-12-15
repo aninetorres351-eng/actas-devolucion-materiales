@@ -12,6 +12,7 @@ export interface UserProfile {
   email: string;
   cargo?: string;
   rol: UserRole;
+  requiereCambioClave?: boolean;
   firma_predeterminada?: DefaultSignature | null;
   created_at?: string;
 }
@@ -87,7 +88,7 @@ export interface ActaFoto {
   size?: number;
   type?: string;
   uploadedAt?: string;
-  storageMode?: 'firestore' | 'legacy';
+  storageMode?: 'cloudinary' | 'firestore' | 'legacy';
 }
 
 export interface ActaPdf {
@@ -97,7 +98,7 @@ export interface ActaPdf {
   size?: number;
   type?: string;
   uploadedAt?: string;
-  storageMode?: 'firestore' | 'legacy';
+  storageMode?: 'cloudinary' | 'firestore' | 'legacy';
 }
 
 export interface ActaAdjuntoDoc {

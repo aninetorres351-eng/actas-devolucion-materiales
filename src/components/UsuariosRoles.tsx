@@ -16,10 +16,12 @@ import {
 import {
   AlertCircle,
   Check,
+  Cloud,
   DatabaseBackup,
   Download,
   Eye,
   EyeOff,
+  KeyRound,
   Loader2,
   PenTool,
   RefreshCw,
@@ -45,6 +47,10 @@ import {
   stripBase64FromMetadata,
 } from '../lib/attachmentHelpers';
 import {
+  type CloudinaryConfig,
+  isCloudinaryConfigured,
+} from '../lib/cloudinary';
+import {
   type ActaAdjuntoDoc,
   type ActaDevolucion,
   ADMIN_DEFAULT_CARGO,
@@ -61,6 +67,9 @@ interface UsuariosRolesProps {
   currentUserProfile?: UserProfile | null;
   savingDefaultSignature?: boolean;
   onSaveDefaultSignature?: (sig: DefaultSignature | null) => Promise<void>;
+  cloudinaryConfig?: CloudinaryConfig;
+  savingCloudinaryConfig?: boolean;
+  onSaveCloudinaryConfig?: (config: CloudinaryConfig) => Promise<void>;
   onNotify: (type: 'success' | 'error' | 'info', message: string) => void;
 }
 
@@ -69,6 +78,9 @@ export function UsuariosRoles({
   currentUserProfile,
   savingDefaultSignature = false,
   onSaveDefaultSignature,
+  cloudinaryConfig,
+  savingCloudinaryConfig = false,
+  onSaveCloudinaryConfig,
   onNotify,
 }: UsuariosRolesProps) {
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -84,6 +96,19 @@ export function UsuariosRoles({
   const [showPassword, setShowPassword] = useState(false);
   const [rol, setRol] = useState<'editor' | 'lector'>('editor');
   const [creating, setCreating] = useState(false);
+
+  // Configuración Cloudinary
+  const [cloudNameInput, setCloudNameInput] = useState(cloudinaryConfig?.cloudName || '');
+  const [uploadPresetInput, setUploadPresetInput] = useState(
+    cloudinaryConfig?.uploadPreset || ''
+  );
+
+  useEffect(() => {
+    if (cloudinaryConfig) {
+      setCloudNameInput(cloudinaryConfig.cloudName || '');
+      setUploadPresetInput(cloudinaryConfig.uploadPreset || '');
+    }
+  }, [cloudinaryConfig]);
 
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -150,14 +175,18 @@ export function UsuariosRoles({
     e.preventDefault();
     const cleanEmail = email.trim().toLowerCase();
     const cleanName = nombre.trim();
+    const cleanPassword = password.trim();
 
     if (!cleanName || !cleanEmail) {
       onNotify('error', 'Complete Nombre completo y Correo electrónico.');
       return;
     }
 
-    if (password && password.length < 6) {
-      onNotify('error', 'La contraseña inicial debe tener al menos 6 caracteres.');
+    if (cleanPassword.length < 6) {
+      onNotify(
+        'error',
+        'Asigna una contraseña temporal de al menos 6 caracteres para el primer inicio de sesión.'
+      );
       return;
     }
 
@@ -176,34 +205,32 @@ export function UsuariosRoles({
       let userId = cleanEmail;
       let createdWithPassword = false;
 
-      if (password.trim().length >= 6) {
-        try {
-          userId = await withSecondaryAuth(async (secondaryAuth) => {
-            const cred = await createUserWithEmailAndPassword(
-              secondaryAuth,
-              cleanEmail,
-              password
-            );
-            const uid = cred.user.uid;
-            await signOut(secondaryAuth);
-            return uid;
-          });
-          createdWithPassword = true;
-        } catch (authErr: unknown) {
-          const code =
-            typeof authErr === 'object' && authErr !== null && 'code' in authErr
-              ? String((authErr as { code: unknown }).code)
-              : '';
-          if (code === 'auth/email-already-in-use') {
-            throw new Error('Este correo ya existe en Firebase Authentication.');
-          }
-          if (code === 'auth/operation-not-allowed') {
-            // Si Email/Password no está habilitado en Firebase Console, autorizar por Google
-            createdWithPassword = false;
-          } else {
-            throw authErr;
-          }
+      try {
+        userId = await withSecondaryAuth(async (secondaryAuth) => {
+          const cred = await createUserWithEmailAndPassword(
+            secondaryAuth,
+            cleanEmail,
+            cleanPassword
+          );
+          const uid = cred.user.uid;
+          await signOut(secondaryAuth);
+          return uid;
+        });
+        createdWithPassword = true;
+      } catch (authErr: unknown) {
+        const code =
+          typeof authErr === 'object' && authErr !== null && 'code' in authErr
+            ? String((authErr as { code: unknown }).code)
+            : '';
+        if (code === 'auth/email-already-in-use') {
+          throw new Error('Este correo ya existe en Firebase Authentication.');
         }
+        if (code === 'auth/operation-not-allowed') {
+          throw new Error(
+            'Habilita el proveedor "Correo electrónico / Contraseña" en Firebase Console -> Authentication -> Sign-in method.'
+          );
+        }
+        throw authErr;
       }
 
       const cleanCargo = cargo.trim();
@@ -213,14 +240,17 @@ export function UsuariosRoles({
         email: cleanEmail,
         ...(cleanCargo ? { cargo: cleanCargo } : {}),
         rol,
+        requiereCambioClave: true,
         created_at: new Date().toISOString(),
       };
 
+      let savedWithRequiredFlag = true;
       try {
         await setDoc(doc(db, PERFILES_COLLECTION, userId), profileDoc);
       } catch (writeErr: unknown) {
         const errText = writeErr instanceof Error ? writeErr.message.toLowerCase() : '';
-        if (cleanCargo && (errText.includes('permission') || errText.includes('insufficient'))) {
+        if (errText.includes('permission') || errText.includes('insufficient')) {
+          savedWithRequiredFlag = false;
           const legacyDoc: UserProfile = {
             id: userId,
             nombre: cleanName,
@@ -238,16 +268,21 @@ export function UsuariosRoles({
         }
       }
 
-      onNotify(
-        'success',
-        createdWithPassword
-          ? `Usuario "${cleanName}" (${cleanEmail}) creado en Firebase Auth y Firestore con rol ${
-              rol === 'editor' ? 'Editor' : 'Solo Lectura'
-            }.`
-          : `Usuario "${cleanName}" (${cleanEmail}) autorizado con rol ${
-              rol === 'editor' ? 'Editor' : 'Solo Lectura'
-            }. Ya puede ingresar con el botón "Ingresar con Google".`
-      );
+      if (!savedWithRequiredFlag) {
+        onNotify(
+          'info',
+          `Usuario "${cleanName}" creado con clave temporal. Actualiza firestore.rules en Firebase Console para activar el cambio obligatorio de clave.`
+        );
+      } else {
+        onNotify(
+          'success',
+          createdWithPassword
+            ? `Usuario "${cleanName}" (${cleanEmail}) creado con contraseña temporal (${
+                rol === 'editor' ? 'Editor' : 'Solo Lectura'
+              }). Se le exigirá cambiar su clave al iniciar sesión por primera vez.`
+            : `Usuario "${cleanName}" (${cleanEmail}) autorizado.`
+        );
+      }
 
       setNombre('');
       setCargo('');
@@ -653,6 +688,8 @@ export function UsuariosRoles({
                   <img
                     src={adminDefaultSig.firmaImagen}
                     alt="Firma predeterminada"
+                    crossOrigin={adminDefaultSig.firmaImagen.startsWith('http') ? 'anonymous' : undefined}
+                    referrerPolicy="no-referrer"
                     className="max-h-16 max-w-full object-contain"
                   />
                 ) : adminDefaultSig?.firmaTipo === 'text' && adminDefaultSig.firmaTexto?.trim() ? (
@@ -705,10 +742,10 @@ export function UsuariosRoles({
             <UserPlus className="w-4 h-4 text-[#EBF3FA]" />
             <div>
               <h2 className="text-sm font-bold uppercase tracking-wide">
-                Autorizar o Crear Usuario en Firebase
+                Crear Usuario con Clave Temporal
               </h2>
               <p className="text-xs text-[#EBF3FA]/80">
-                Registra cuentas autorizadas para ingreso con Google o con correo y contraseña en Cloud Firestore.
+                Asigna correo, rol y contraseña temporal. Al iniciar sesión por primera vez, el usuario deberá cambiarla obligatoriamente por una clave personal.
               </p>
             </div>
           </div>
@@ -757,23 +794,24 @@ export function UsuariosRoles({
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="usuario@gmail.com"
+              placeholder="usuario@empresa.com"
               className="px-3 py-2 text-xs border border-[#0066B3]/35 rounded-md focus:outline-none focus:border-[#003366]"
             />
           </div>
 
           <div className="md:col-span-2 flex flex-col gap-1.5">
             <label htmlFor="new-user-password" className="text-xs font-bold text-[#003366]">
-              Contraseña (Opcional Google)
+              Contraseña Temporal
             </label>
             <div className="relative">
               <input
                 id="new-user-password"
                 type={showPassword ? 'text' : 'password'}
+                required
                 minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Solo si usa correo"
+                placeholder="Mín. 6 caracteres"
                 className="w-full pl-3 pr-8 py-2 text-xs border border-[#0066B3]/35 rounded-md focus:outline-none focus:border-[#003366]"
               />
               <button
@@ -899,18 +937,26 @@ export function UsuariosRoles({
                         {user.email}
                       </td>
                       <td className="py-3 px-4">
-                        <span
-                          className={`inline-flex items-center gap-1 font-bold text-[11px] ${
-                            isAdmin
-                              ? 'text-[#003366]'
-                              : user.rol === 'editor'
-                                ? 'text-[#0066B3]'
-                                : 'text-slate-600'
-                          }`}
-                        >
-                          {isAdmin && <ShieldCheck className="w-3.5 h-3.5" />}
-                          {formatRoleLabel(user.rol)}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 font-bold text-[11px] ${
+                              isAdmin
+                                ? 'text-[#003366]'
+                                : user.rol === 'editor'
+                                  ? 'text-[#0066B3]'
+                                  : 'text-slate-600'
+                            }`}
+                          >
+                            {isAdmin && <ShieldCheck className="w-3.5 h-3.5" />}
+                            {formatRoleLabel(user.rol)}
+                          </span>
+                          {user.requiereCambioClave === true && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-300 rounded">
+                              <KeyRound className="w-2.5 h-2.5" />
+                              Cambio de clave pendiente
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4">
                         {isAdmin ? (
@@ -985,6 +1031,104 @@ export function UsuariosRoles({
           </div>
         )}
       </div>
+
+      {/* Configuración de Cloudinary (Fotos, Firmas y Logos) */}
+      {onSaveCloudinaryConfig && (
+        <div className="bg-white border border-[#003366]/15 rounded-lg shadow-xs overflow-hidden">
+          <div className="bg-[#003366] text-white px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Cloud className="w-4 h-4 text-[#EBF3FA]" />
+              <div>
+                <h2 className="text-sm font-bold uppercase tracking-wide">
+                  Almacenamiento Multimedia en Cloudinary (Fotos, Firmas y Logos)
+                </h2>
+                <p className="text-xs text-[#EBF3FA]/80">
+                  Sube automáticamente las fotos del Registro Fotográfico, firmas y logos a Cloudinary usando un Upload Preset unsigned y guarda sus URLs seguras en Firestore.
+                </p>
+              </div>
+            </div>
+
+            <span
+              className={`px-2.5 py-1 text-[11px] font-bold rounded border ${
+                isCloudinaryConfigured({
+                  cloudName: cloudNameInput,
+                  uploadPreset: uploadPresetInput,
+                })
+                  ? 'bg-emerald-500/20 text-emerald-100 border-emerald-300/40'
+                  : 'bg-amber-500/20 text-amber-100 border-amber-300/40'
+              }`}
+            >
+              {isCloudinaryConfigured({
+                cloudName: cloudNameInput,
+                uploadPreset: uploadPresetInput,
+              })
+                ? 'Cloudinary Activo'
+                : 'Pendiente de configurar'}
+            </span>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await onSaveCloudinaryConfig({
+                cloudName: cloudNameInput.trim(),
+                uploadPreset: uploadPresetInput.trim(),
+              });
+            }}
+            className="p-5 grid grid-cols-1 md:grid-cols-12 gap-4 items-end"
+          >
+            <div className="md:col-span-4 flex flex-col gap-1.5">
+              <label htmlFor="cloudinary-cloud-name" className="text-xs font-bold text-[#003366]">
+                Cloudinary Cloud Name
+              </label>
+              <input
+                id="cloudinary-cloud-name"
+                type="text"
+                value={cloudNameInput}
+                onChange={(e) => setCloudNameInput(e.target.value)}
+                placeholder="Ej. mi-cloud-name"
+                className="px-3 py-2 text-xs font-mono border border-[#0066B3]/35 rounded-md focus:outline-none focus:border-[#003366]"
+              />
+            </div>
+
+            <div className="md:col-span-4 flex flex-col gap-1.5">
+              <label htmlFor="cloudinary-upload-preset" className="text-xs font-bold text-[#003366]">
+                Upload Preset (Unsigned)
+              </label>
+              <input
+                id="cloudinary-upload-preset"
+                type="text"
+                value={uploadPresetInput}
+                onChange={(e) => setUploadPresetInput(e.target.value)}
+                placeholder="Ej. actas_unsigned"
+                className="px-3 py-2 text-xs font-mono border border-[#0066B3]/35 rounded-md focus:outline-none focus:border-[#003366]"
+              />
+            </div>
+
+            <div className="md:col-span-4 flex items-center gap-2">
+              <button
+                type="submit"
+                disabled={savingCloudinaryConfig}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-[#0066B3] hover:bg-[#005599] disabled:opacity-60 rounded-md transition-colors cursor-pointer whitespace-nowrap"
+              >
+                {savingCloudinaryConfig ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Check className="w-3.5 h-3.5" />
+                )}
+                {savingCloudinaryConfig ? 'Guardando...' : 'Guardar Cloudinary'}
+              </button>
+            </div>
+
+            <div className="md:col-span-12 text-[11px] text-slate-600 bg-[#F8FBFE] border border-[#0066B3]/20 rounded-md px-3.5 py-2.5 leading-relaxed">
+              En tu panel de Cloudinary (<strong>Settings &gt; Upload &gt; Upload presets</strong>), crea un preset en modo{' '}
+              <strong>Unsigned</strong> y pega aquí tu <strong>Cloud Name</strong> y el nombre del <strong>Upload Preset</strong>. También puedes definirlos como variables de entorno{' '}
+              <code className="font-mono text-[#003366]">VITE_CLOUDINARY_CLOUD_NAME</code> y{' '}
+              <code className="font-mono text-[#003366]">VITE_CLOUDINARY_UPLOAD_PRESET</code>.
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Sección Respaldo y Seguridad */}
       <div className="bg-white border border-[#003366]/15 rounded-lg shadow-xs overflow-hidden">
