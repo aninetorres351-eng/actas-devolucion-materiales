@@ -1,4 +1,4 @@
-import html2pdf from 'html2pdf.js';
+import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import { PDFDocument } from 'pdf-lib';
 import type { ActaPdf } from '../types/acta';
@@ -408,9 +408,9 @@ export interface ExportActaPdfResult {
 }
 
 /**
- * Genera el PDF del Acta usando `html2pdf.js` configurado estrictamente en
- * `jsPDF: { unit: 'mm', format: 'a4', orientation: 'landscape' }` y `scale: 2`,
- * preservando estilos Tailwind, tablas y proporción horizontal idénticos a la vista previa.
+ * Genera el PDF del Acta usando `html2canvas-pro` a alta resolución (`scale: 3`, `useCORS: true`)
+ * y `jsPDF` en formato A4 horizontal (`landscape`, `mm`, `a4` = 297 x 210 mm),
+ * ajustando cada hoja exactamente a una página sin deformar proporciones ni recortar textos.
  */
 export async function exportActaPagesToPdf(
   container: HTMLElement,
@@ -420,7 +420,7 @@ export async function exportActaPagesToPdf(
   const ownerDoc = container.ownerDocument || document;
   await waitForFontsReady(ownerDoc, 2500);
   await waitForNextPaint(2);
-  const imageStats = await waitForImagesInContainer(container, 10000);
+  const imageStats = await waitForImagesInContainer(container, 12000);
   await waitForNextPaint(1);
 
   const pageEls = Array.from(container.querySelectorAll<HTMLElement>('.print-page'));
@@ -443,124 +443,137 @@ export async function exportActaPagesToPdf(
 
   const pageW = pdf.internal.pageSize.getWidth(); // 297 mm
   const pageH = pdf.internal.pageSize.getHeight(); // 210 mm
-  const marginX = 5;
-  const marginY = 5;
-  const maxW = pageW - marginX * 2; // 287 mm
-  const maxH = pageH - marginY * 2; // 200 mm
+  const marginX = 6;
+  const marginY = 6;
+  const maxW = pageW - marginX * 2; // 285 mm
+  const maxH = pageH - marginY * 2; // 198 mm
 
-  try {
-    for (let i = 0; i < pageEls.length; i++) {
-      const pageEl = pageEls[i];
+  for (let i = 0; i < pageEls.length; i++) {
+    const pageEl = pageEls[i];
+    const captureWidth = 1120;
+    const captureHeight = Math.max(pageEl.scrollHeight + 120, 900);
 
-      const worker = html2pdf().set({
-        margin: [marginY, marginX, marginY, marginX],
-        filename: `Acta_${cleanReg}.pdf`,
-        image: { type: 'png', quality: 1 },
-        enableLinks: false,
-        jsPDF: {
-          unit: 'mm',
-          format: 'a4',
-          orientation: 'landscape',
-        },
-        html2canvas: {
-          scale: 2,
-          useCORS: true,
-          allowTaint: false,
-          imageTimeout: 10000,
-          backgroundColor: '#ffffff',
-          scrollX: 0,
-          scrollY: 0,
-          windowWidth: 1200,
-          logging: false,
-          onclone: (clonedDoc: Document, clonedTarget: HTMLElement) => {
-            const head = clonedDoc.head;
-            if (head && fullCssText.trim().length > 0) {
-              const existingLinks = Array.from(
-                head.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')
-              );
-              for (const link of existingLinks) {
-                const href = link.getAttribute('href') || '';
-                if (href && isSameOriginUrl(href, baseUri)) {
-                  link.remove();
-                }
-              }
-              const existingStyles = Array.from(head.querySelectorAll('style'));
-              for (const st of existingStyles) {
-                if (!st.textContent?.includes('html2canvas')) {
-                  st.remove();
-                }
-              }
-              const inlineStyle = clonedDoc.createElement('style');
-              inlineStyle.setAttribute('data-html2pdf-css', 'true');
-              inlineStyle.textContent = fullCssText;
-              head.appendChild(inlineStyle);
-            }
+    const canvas = await html2canvas(pageEl, {
+      scale: 3,
+      useCORS: true,
+      allowTaint: false,
+      backgroundColor: '#ffffff',
+      imageTimeout: 15000,
+      scrollX: 0,
+      scrollY: 0,
+      windowWidth: 1280,
+      windowHeight: captureHeight,
+      imageSmoothing: true,
+      imageSmoothingQuality: 'high',
+      logging: false,
+      onclone: (clonedDoc: Document, clonedPage: HTMLElement) => {
+        // 1. Limpiar scroll, overflow o posicionamiento fijo de ancestros en el clon
+        let ancestor: HTMLElement | null = clonedPage.parentElement;
+        while (ancestor && ancestor !== clonedDoc.body) {
+          ancestor.style.overflow = 'visible';
+          ancestor.style.transform = 'none';
+          ancestor.style.position = 'static';
+          ancestor.style.left = '0';
+          ancestor.style.top = '0';
+          ancestor.style.width = 'auto';
+          ancestor.style.height = 'auto';
+          ancestor.style.maxWidth = 'none';
+          ancestor.style.maxHeight = 'none';
+          ancestor.style.margin = '0';
+          ancestor.style.padding = '0';
+          ancestor.scrollTop = 0;
+          ancestor.scrollLeft = 0;
+          ancestor = ancestor.parentElement;
+        }
 
-            // Asegurar visibilidad del overlay de html2pdf dentro del clon
-            const clonedOverlay = clonedTarget.closest('.html2pdf__overlay');
-            if (clonedOverlay instanceof HTMLElement) {
-              clonedOverlay.style.opacity = '1';
-              clonedOverlay.style.backgroundColor = '#ffffff';
-            }
+        if (clonedDoc.documentElement) {
+          clonedDoc.documentElement.style.backgroundColor = '#ffffff';
+          clonedDoc.documentElement.style.overflow = 'visible';
+        }
+        if (clonedDoc.body) {
+          clonedDoc.body.style.margin = '0';
+          clonedDoc.body.style.padding = '0';
+          clonedDoc.body.style.backgroundColor = '#ffffff';
+          clonedDoc.body.style.overflow = 'visible';
+          clonedDoc.body.style.width = `${captureWidth}px`;
+        }
 
-            clonedTarget.style.width = '1085px';
-            clonedTarget.style.minWidth = '1085px';
-            clonedTarget.style.maxWidth = '1085px';
-            clonedTarget.style.margin = '0';
-            clonedTarget.style.padding = '0';
-            clonedTarget.style.backgroundColor = '#ffffff';
+        // 2. Normalizar dimensiones exactas de hoja A4 horizontal sin sombras ni bordes de pantalla
+        clonedPage.style.width = `${captureWidth}px`;
+        clonedPage.style.minWidth = `${captureWidth}px`;
+        clonedPage.style.maxWidth = `${captureWidth}px`;
+        clonedPage.style.minHeight = '750px';
+        clonedPage.style.height = 'auto';
+        clonedPage.style.margin = '0';
+        clonedPage.style.padding = '16px';
+        clonedPage.style.border = 'none';
+        clonedPage.style.borderRadius = '0';
+        clonedPage.style.boxShadow = 'none';
+        clonedPage.style.backgroundColor = '#ffffff';
+        clonedPage.style.overflow = 'visible';
 
-            const clonedPage = clonedTarget.classList.contains('print-page')
-              ? clonedTarget
-              : clonedTarget.querySelector<HTMLElement>('.print-page');
-
-            if (clonedPage) {
-              clonedPage.style.width = '100%';
-              clonedPage.style.minWidth = '0';
-              clonedPage.style.maxWidth = '100%';
-              clonedPage.style.minHeight = '730px';
-              clonedPage.style.margin = '0';
-              clonedPage.style.boxShadow = 'none';
-              clonedPage.style.borderRadius = '0';
-
-              const computed = clonedDoc.defaultView?.getComputedStyle(clonedPage);
-              if (!computed || computed.display !== 'flex') {
-                copyComputedStylesFallback(pageEl, clonedPage);
-                clonedPage.style.width = '100%';
-                clonedPage.style.minWidth = '0';
-                clonedPage.style.maxWidth = '100%';
-                clonedPage.style.margin = '0';
-                clonedPage.style.boxShadow = 'none';
-                clonedPage.style.borderRadius = '0';
+        // 3. Si el clon perdió hojas de estilo CSS, inyectar CSS recopilado o estilos computados
+        const computed = clonedDoc.defaultView?.getComputedStyle(clonedPage);
+        if (!computed || computed.display !== 'flex') {
+          const head = clonedDoc.head;
+          if (head && fullCssText.trim().length > 0) {
+            const existingLinks = Array.from(
+              head.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet"]')
+            );
+            for (const link of existingLinks) {
+              const href = link.getAttribute('href') || '';
+              if (href && isSameOriginUrl(href, baseUri)) {
+                link.remove();
               }
             }
+            const inlineStyle = clonedDoc.createElement('style');
+            inlineStyle.setAttribute('data-html2canvas-css', 'true');
+            inlineStyle.textContent = fullCssText;
+            head.appendChild(inlineStyle);
+          }
 
-            sanitizeComputedColorsInSubtree(clonedDoc, clonedTarget);
-          },
-        },
-      });
+          const recomputed = clonedDoc.defaultView?.getComputedStyle(clonedPage);
+          if (!recomputed || recomputed.display !== 'flex') {
+            copyComputedStylesFallback(pageEl, clonedPage);
+            clonedPage.style.width = `${captureWidth}px`;
+            clonedPage.style.minWidth = `${captureWidth}px`;
+            clonedPage.style.maxWidth = `${captureWidth}px`;
+            clonedPage.style.height = 'auto';
+            clonedPage.style.margin = '0';
+            clonedPage.style.border = 'none';
+            clonedPage.style.borderRadius = '0';
+            clonedPage.style.boxShadow = 'none';
+            clonedPage.style.overflow = 'visible';
+          }
+        }
 
-      const canvas: HTMLCanvasElement = await worker
-        .from(pageEl)
-        .toContainer()
-        .toCanvas()
-        .get('canvas');
+        // 4. Asegurar que celdas de tabla e imágenes fotográficas mantengan proporciones y visibilidad
+        clonedPage.querySelectorAll<HTMLElement>('td, th').forEach((cell) => {
+          cell.style.overflow = 'visible';
+        });
+        clonedPage.querySelectorAll<HTMLImageElement>('.print-photo-card img').forEach((img) => {
+          img.style.width = 'auto';
+          img.style.height = 'auto';
+          img.style.maxWidth = '100%';
+          img.style.objectFit = 'contain';
+        });
 
-      const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
-      const renderW = canvas.width * ratio;
-      const renderH = canvas.height * ratio;
-      const offsetX = (pageW - renderW) / 2;
-      const offsetY = (pageH - renderH) / 2;
+        sanitizeComputedColorsInSubtree(clonedDoc, clonedPage);
+      },
+    });
 
-      if (i > 0) {
-        pdf.addPage('a4', 'landscape');
-      }
+    const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
+    const renderW = canvas.width * ratio;
+    const renderH = canvas.height * ratio;
+    const offsetX = (pageW - renderW) / 2;
+    const offsetY = (pageH - renderH) / 2;
 
-      const imgData = canvas.toDataURL('image/png');
-      pdf.addImage(imgData, 'PNG', offsetX, offsetY, renderW, renderH, undefined, 'FAST');
+    if (i > 0) {
+      pdf.addPage('a4', 'landscape');
     }
-  } finally {
-    ownerDoc.querySelectorAll('.html2pdf__overlay').forEach((el) => el.remove());
+
+    const imgData = canvas.toDataURL('image/png');
+    pdf.addImage(imgData, 'PNG', offsetX, offsetY, renderW, renderH, undefined, 'NONE');
   }
 
   let mergedPdfs = 0;
