@@ -758,19 +758,7 @@ export function ActaPdfPreviewModal({
                 {exportingPdf ? exportStage : 'Descargar PDF Ahora'}
               </button>
 
-              <button
-                type="button"
-                onClick={handleBrowserPrint}
-                disabled={preparingPrint || exportingPdf}
-                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 disabled:opacity-60 border border-white/25 rounded transition-colors cursor-pointer whitespace-nowrap"
-              >
-                {preparingPrint ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Printer className="w-3.5 h-3.5" />
-                )}
-                {preparingPrint ? 'Preparando...' : 'Imprimir (Navegador)'}
-              </button>
+             
 
               <button
                 type="button"
