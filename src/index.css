@@ -118,6 +118,11 @@
     justify-items: start !important;
   }
 
+  .print-photo-grid.print-photo-grid-4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+  }
+
   .print-photo-card {
     border: none !important;
     background: transparent !important;
@@ -137,6 +142,10 @@
     object-fit: contain !important;
     border: none !important;
     background: transparent !important;
+  }
+
+  .print-photo-grid-4 .print-photo-card img {
+    max-height: 75px !important;
   }
 
   input,

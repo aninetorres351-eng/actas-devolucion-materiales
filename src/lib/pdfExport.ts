@@ -178,8 +178,10 @@ function lockProportionalImageSizes(sourcePage: HTMLElement, clonedPage: HTMLEle
     let targetH = rect.height;
 
     if (isPhoto) {
-      const maxW = 330;
-      const maxH = 135;
+      const computedMaxH = parseFloat(window.getComputedStyle(srcImg).maxHeight);
+      const maxH = Number.isFinite(computedMaxH) && computedMaxH > 0 ? computedMaxH : 135;
+      const parentRectW = srcImg.parentElement?.getBoundingClientRect().width || 260;
+      const maxW = Math.max(120, Math.floor(parentRectW));
       const ratio = Math.min(maxW / natW, maxH / natH, 1);
       targetW = Math.max(1, Math.round(natW * ratio));
       targetH = Math.max(1, Math.round(natH * ratio));
@@ -206,16 +208,31 @@ function lockProportionalImageSizes(sourcePage: HTMLElement, clonedPage: HTMLEle
   }
 }
 
+export interface PdfPagePlacement {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+const DEFAULT_A4_LANDSCAPE_PLACEMENT: PdfPagePlacement = {
+  x: 5,
+  y: 5,
+  width: 287,
+  height: 200,
+};
+
 /**
  * Genera y descarga el PDF del Acta directamente usando `html2canvas-pro` (`scale: 2`, `useCORS: true`)
- * y `jsPDF` en formato A4 horizontal (`297 x 210 mm`), respetando estrictamente cada `.print-page`
- * generada por `ActaPrintPages` (hasta 10 ítems por hoja) sin agregar hojas en blanco extra al final.
+ * y `jsPDF` en formato A4 horizontal (`297 x 210 mm`), ocupando casi todo el ancho de la hoja
+ * (`x = 5mm, y = 5mm, width = 287mm, height = 200mm`) y respetando cada `.print-page` sin hojas en blanco extra.
  */
 export async function exportActaPagesToPdf(
   container: HTMLElement,
   numeroRegistro?: string,
   attachedPdfs: ActaPdf[] = [],
-  onProgress?: (stage: string) => void
+  onProgress?: (stage: string) => void,
+  pagePlacement: PdfPagePlacement = DEFAULT_A4_LANDSCAPE_PLACEMENT
 ): Promise<ExportActaPdfResult> {
   const ownerDoc = container.ownerDocument || document;
   onProgress?.('Preparando fuentes e imágenes...');
@@ -241,16 +258,15 @@ export async function exportActaPagesToPdf(
   });
 
   const pageW = pdf.internal.pageSize.getWidth(); // 297 mm
-  const pageH = pdf.internal.pageSize.getHeight(); // 210 mm
-  const marginX = 6;
-  const marginY = 6;
-  const maxW = pageW - marginX * 2; // 285 mm
-  const maxH = pageH - marginY * 2; // 198 mm
+  const boxX = pagePlacement.x; // 5 mm
+  const boxY = pagePlacement.y; // 5 mm
+  const boxW = pagePlacement.width; // 287 mm
+  const boxH = pagePlacement.height; // 200 mm
 
   for (let i = 0; i < pageEls.length; i++) {
     onProgress?.(`Generando hoja ${i + 1} de ${pageEls.length}...`);
     const pageEl = pageEls[i];
-    const captureWidth = Math.max(pageEl.scrollWidth, pageEl.offsetWidth, 1120);
+    const captureWidth = 1122;
 
     const canvas = await html2canvas(pageEl, {
       scale: 2,
@@ -260,7 +276,7 @@ export async function exportActaPagesToPdf(
       imageTimeout: 15000,
       scrollX: 0,
       scrollY: 0,
-      windowWidth: Math.max(captureWidth + 40, 1280),
+      windowWidth: 1280,
       logging: false,
       onclone: (clonedDoc: Document, clonedPage: HTMLElement) => {
         // 1. Limpiar contenedores padre para evitar recortes de scroll/overflow
@@ -292,11 +308,11 @@ export async function exportActaPagesToPdf(
           clonedDoc.body.style.width = `${captureWidth}px`;
         }
 
-        // 2. Normalizar la hoja capturada sin sombras, bordes ni alturas mínimas forzadas
+        // 2. Normalizar la hoja capturada a proporción A4 horizontal exacta (1122px × 793px)
         clonedPage.style.width = `${captureWidth}px`;
         clonedPage.style.minWidth = `${captureWidth}px`;
         clonedPage.style.maxWidth = `${captureWidth}px`;
-        clonedPage.style.minHeight = '0';
+        clonedPage.style.minHeight = '793px';
         clonedPage.style.height = 'auto';
         clonedPage.style.margin = '0';
         clonedPage.style.padding = '16px';
@@ -323,11 +339,21 @@ export async function exportActaPagesToPdf(
       },
     });
 
-    const ratio = Math.min(maxW / canvas.width, maxH / canvas.height);
-    const renderW = canvas.width * ratio;
-    const renderH = canvas.height * ratio;
-    const offsetX = (pageW - renderW) / 2;
-    const offsetY = Math.max(marginY, (pageH - renderH) / 2);
+    const canvasRatio = canvas.width / canvas.height;
+    const boxRatio = boxW / boxH;
+
+    let renderW = boxW;
+    let renderH = boxH;
+    let offsetX = boxX;
+    const offsetY = boxY;
+
+    // Si el contenido creció verticalmente por textos muy largos, ajustar proporcionalmente dentro de 287×200mm
+    if (canvasRatio < boxRatio * 0.96) {
+      const ratio = Math.min(boxW / canvas.width, boxH / canvas.height);
+      renderW = canvas.width * ratio;
+      renderH = canvas.height * ratio;
+      offsetX = (pageW - renderW) / 2;
+    }
 
     if (i > 0) {
       pdf.addPage('a4', 'landscape');

@@ -599,7 +599,8 @@ export function ActaPdfPreviewModal({
         hydrated.pdfs || [],
         (stage) => {
           if (mountedRef.current) setExportStage(stage);
-        }
+        },
+        { x: 5, y: 5, width: 287, height: 200 }
       );
 
       if (result.skippedPdfs.length > 0) {

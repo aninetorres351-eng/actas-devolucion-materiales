@@ -126,7 +126,7 @@ function getCompactPhotoGridConfig(photoCount: number): CompactPhotoGridConfig {
   if (photoCount <= 3) {
     return {
       colsClass: 'grid-cols-3',
-      imgMaxHeightClass: 'max-h-[100px]',
+      imgMaxHeightClass: 'max-h-[135px]',
       gapClass: 'gap-3',
       cellPaddingClass: 'py-1',
     };
@@ -134,14 +134,14 @@ function getCompactPhotoGridConfig(photoCount: number): CompactPhotoGridConfig {
   if (photoCount <= 6) {
     return {
       colsClass: 'grid-cols-3',
-      imgMaxHeightClass: 'max-h-[95px]',
+      imgMaxHeightClass: 'max-h-[115px]',
       gapClass: 'gap-2.5',
       cellPaddingClass: 'py-1',
     };
   }
   return {
-    colsClass: 'grid-cols-3',
-    imgMaxHeightClass: 'max-h-[105px]',
+    colsClass: 'grid-cols-4 print-photo-grid-4',
+    imgMaxHeightClass: 'max-h-[75px]',
     gapClass: 'gap-2',
     cellPaddingClass: 'py-0.5',
   };
@@ -309,7 +309,7 @@ export function ActaPrintPages({
             key={page.pageNumber}
             className={`print-page bg-white text-[#002244] flex flex-col h-auto overflow-visible ${
               showOnScreen
-                ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 min-w-[1060px] max-w-[1340px] min-h-[720px] mx-auto w-full'
+                ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 w-[1122px] min-w-[1122px] max-w-[1122px] min-h-[793px] mx-auto'
                 : 'w-full min-h-0 pb-0'
             }`}
           >
@@ -654,8 +654,9 @@ export function ActaPrintPages({
             {/* 8. PIE DE PÁGINA */}
             <div className="mt-1 shrink-0 flex items-center justify-between text-[8.5px] leading-snug text-[#002244]/80">
               <span>
-               <span></span>
- 
+                {isLastPage && pdfs.length > 0
+                  ? `Respaldos PDF adjuntos (${pdfs.length}): ${pdfs.map((p) => p.name).join(', ')}`
+                  : ''}
               </span>
               <span className="ml-auto font-bold tabular-nums">{pageLabel}</span>
             </div>
