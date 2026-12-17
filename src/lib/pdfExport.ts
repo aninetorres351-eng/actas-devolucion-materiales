@@ -312,10 +312,10 @@ export async function exportActaPagesToPdf(
         clonedPage.style.width = `${captureWidth}px`;
         clonedPage.style.minWidth = `${captureWidth}px`;
         clonedPage.style.maxWidth = `${captureWidth}px`;
-        clonedPage.style.minHeight = '793px';
+        clonedPage.style.minHeight = '740px';
         clonedPage.style.height = 'auto';
         clonedPage.style.margin = '0';
-        clonedPage.style.padding = '16px';
+        clonedPage.style.padding = '6px';
         clonedPage.style.border = 'none';
         clonedPage.style.borderRadius = '0';
         clonedPage.style.boxShadow = 'none';
