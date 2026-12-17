@@ -126,7 +126,7 @@ function getCompactPhotoGridConfig(photoCount: number): CompactPhotoGridConfig {
   if (photoCount <= 3) {
     return {
       colsClass: 'grid-cols-3',
-      imgMaxHeightClass: 'max-h-[135px]',
+      imgMaxHeightClass: 'max-h-[100px]',
       gapClass: 'gap-3',
       cellPaddingClass: 'py-1',
     };
@@ -134,7 +134,7 @@ function getCompactPhotoGridConfig(photoCount: number): CompactPhotoGridConfig {
   if (photoCount <= 6) {
     return {
       colsClass: 'grid-cols-3',
-      imgMaxHeightClass: 'max-h-[120px]',
+      imgMaxHeightClass: 'max-h-[95px]',
       gapClass: 'gap-2.5',
       cellPaddingClass: 'py-1',
     };
