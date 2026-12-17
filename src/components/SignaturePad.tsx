@@ -89,7 +89,7 @@ function extractTopazPayload(raw: unknown): TopazSignResponsePayload | null {
     try {
       obj = JSON.parse(trimmed);
     } catch {
-      if (trimmed.length > 100 && /^[A-Za-z0-9+/=]+$/.test(trimmed)) {
+      if (trimmed.startsWith('data:image/') || trimmed.startsWith('iVBOR')) {
         return { isSigned: true, imgData: trimmed };
       }
       return null;
@@ -113,10 +113,11 @@ function extractTopazPayload(raw: unknown): TopazSignResponsePayload | null {
     };
   }
 
-  for (const val of Object.values(rec)) {
-    if (typeof val === 'string' && val.trim().length > 120) {
+  for (const [key, val] of Object.entries(rec)) {
+    if (key === 'rawData' || key === 'sigString') continue;
+    if (typeof val === 'string') {
       const clean = val.trim();
-      if (clean.startsWith('data:image/') || /^[A-Za-z0-9+/=]+$/.test(clean)) {
+      if (clean.startsWith('data:image/') || clean.startsWith('iVBOR')) {
         return { isSigned: true, imgData: clean };
       }
     }
@@ -148,7 +149,7 @@ function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null 
     if (el.attributes) {
       for (let i = 0; i < el.attributes.length; i++) {
         const attr = el.attributes[i];
-        if (!attr?.value) continue;
+        if (!attr?.value || attr.name === 'messageattribute') continue;
         const parsed = extractTopazPayload(attr.value);
         if (parsed?.imgData) return parsed;
       }
@@ -161,6 +162,7 @@ function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null 
 
   return fromDetail;
 }
+
 
 export function SignatureBlock({
   title,
@@ -336,10 +338,11 @@ export function SignatureBlock({
         setCapturingTopaz(false);
         setTopazNotice(null);
 
-        const rawImg = rawImgCandidate;
-        const dataUrl = rawImg.startsWith('data:image/')
-          ? rawImg
-          : `data:image/png;base64,${rawImg}`;
+               const cleanedBase64 = rawImgCandidate
+          .replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/i, '')
+          .replace(/\s+/g, '');
+        const dataUrl = `data:image/png;base64,${cleanedBase64}`;
+
         onChange({
           ...latestValueRef.current,
           firmaTipo: 'draw',
