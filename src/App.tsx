@@ -1725,7 +1725,7 @@ function MainApp() {
         : 'Solo Lectura';
 
   return (
-    <div className="min-h-screen bg-[#F4F7FA] flex flex-col">
+    <div className="min-h-screen print:min-h-0 print:block bg-[#F4F7FA] flex flex-col">
       {/* Barra superior de navegación (oculta en impresión) */}
       <header className="no-print bg-[#003366] text-white border-b border-[#002244] sticky top-0 z-40">
         <div className="max-w-[1380px] mx-auto px-3 sm:px-6 py-2 lg:py-0 lg:min-h-14 flex flex-wrap lg:flex-nowrap items-center justify-between gap-x-3 gap-y-2">
@@ -1868,7 +1868,7 @@ function MainApp() {
       </header>
 
       {/* Contenedor principal */}
-      <main className="flex-1 max-w-[1380px] w-full mx-auto px-3 sm:px-6 py-4 flex flex-col gap-4 print:p-0 print:max-w-full">
+      <main className="flex-1 max-w-[1380px] w-full mx-auto px-3 sm:px-6 py-4 flex flex-col gap-4 print:p-0 print:m-0 print:gap-0 print:max-w-full">
         {toast && (
           <div
             className={`no-print flex items-center justify-between gap-3 px-4 py-2.5 rounded-md border text-xs font-medium shadow-xs ${

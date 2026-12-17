@@ -310,7 +310,7 @@ export function ActaPrintPages({
             className={`print-page bg-white text-[#002244] flex flex-col h-auto overflow-visible ${
               showOnScreen
                 ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 min-w-[1060px] max-w-[1340px] min-h-[720px] mx-auto w-full'
-                : 'w-full min-h-[176mm]'
+                : 'w-full min-h-0 pb-0'
             }`}
           >
             {/* 1. ENCABEZADO SUPERIOR */}
@@ -614,7 +614,7 @@ export function ActaPrintPages({
                         <SafePrintImage
                           src={foto.url}
                           alt={foto.name || `Foto ${globalIndex}`}
-                          className={`block w-auto h-auto max-w-full max-h-[150px] object-contain`}
+                          className={`block w-auto h-auto max-w-full ${photoGrid.imgMaxHeightClass} object-contain`}
                           fallbackLabel="Foto no disponible"
                           onSettled={onImageSettled}
                         />
@@ -652,7 +652,7 @@ export function ActaPrintPages({
             </div>
 
             {/* 8. PIE DE PÁGINA */}
-            <div className="mt-1.5 shrink-0 flex items-center justify-between text-[8.5px] leading-normal pb-1 text-[#002244]/80">
+            <div className="mt-1 shrink-0 flex items-center justify-between text-[8.5px] leading-snug text-[#002244]/80">
               <span>
                 {isLastPage && pdfs.length > 0
                   ? `Respaldos PDF adjuntos (${pdfs.length}): ${pdfs.map((p) => p.name).join(', ')}`

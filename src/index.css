@@ -16,13 +16,13 @@
 /* Estilos de impresión optimizados para A4 Horizontal */
 @page {
   size: A4 landscape;
-  margin: 10mm;
+  margin: 6mm;
 }
 
 @media print {
   @page {
     size: A4 landscape;
-    margin: 10mm;
+    margin: 6mm;
   }
 
   html,
@@ -39,6 +39,13 @@
     margin: 0 !important;
     padding: 0 !important;
     width: 100% !important;
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  .min-h-screen {
+    min-height: 0 !important;
+    height: auto !important;
   }
 
   .no-print {
@@ -67,17 +74,22 @@
   .print-page {
     display: flex !important;
     flex-direction: column !important;
-    min-height: 176mm !important;
+    min-height: 0 !important;
     height: auto !important;
+    padding-bottom: 0 !important;
+    margin-bottom: 0 !important;
     box-sizing: border-box !important;
     overflow: visible !important;
+  }
+
+  .print-page:not(:last-child) {
     break-after: page;
     page-break-after: always;
   }
 
   .print-page:last-child {
-    break-after: auto;
-    page-break-after: auto;
+    break-after: auto !important;
+    page-break-after: auto !important;
   }
 
   table,
