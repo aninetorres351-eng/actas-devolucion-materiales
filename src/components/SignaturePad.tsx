@@ -80,19 +80,61 @@ interface TopazSignResponsePayload {
   imgData?: string;
 }
 
-function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null {
-  const customDetail = (event as CustomEvent<unknown>).detail;
-  if (customDetail !== undefined && customDetail !== null) {
-    if (typeof customDetail === 'string') {
-      try {
-        return JSON.parse(customDetail) as TopazSignResponsePayload;
-      } catch {
-        // continuar
+function extractTopazPayload(raw: unknown): TopazSignResponsePayload | null {
+  if (!raw) return null;
+  let obj: unknown = raw;
+  if (typeof obj === 'string') {
+    const trimmed = obj.trim();
+    if (!trimmed) return null;
+    try {
+      obj = JSON.parse(trimmed);
+    } catch {
+      if (trimmed.length > 100 && /^[A-Za-z0-9+/=]+$/.test(trimmed)) {
+        return { isSigned: true, imgData: trimmed };
       }
-    } else if (typeof customDetail === 'object') {
-      return customDetail as TopazSignResponsePayload;
+      return null;
     }
   }
+  if (typeof obj !== 'object' || obj === null) return null;
+
+  const rec = obj as Record<string, unknown>;
+  const directImg =
+    (typeof rec.imgData === 'string' && rec.imgData.trim()) ||
+    (typeof rec.imageData === 'string' && rec.imageData.trim()) ||
+    (typeof rec.ImageData === 'string' && rec.ImageData.trim()) ||
+    (typeof rec.ImgData === 'string' && rec.ImgData.trim()) ||
+    (typeof rec.sigImage === 'string' && rec.sigImage.trim()) ||
+    '';
+
+  if (directImg) {
+    return {
+      isSigned: rec.isSigned !== undefined ? Boolean(rec.isSigned) : true,
+      imgData: directImg,
+    };
+  }
+
+  for (const val of Object.values(rec)) {
+    if (typeof val === 'string' && val.trim().length > 120) {
+      const clean = val.trim();
+      if (clean.startsWith('data:image/') || /^[A-Za-z0-9+/=]+$/.test(clean)) {
+        return { isSigned: true, imgData: clean };
+      }
+    }
+    if (typeof val === 'object' && val !== null) {
+      const nested = extractTopazPayload(val);
+      if (nested?.imgData) return nested;
+    }
+  }
+
+  if (rec.isSigned !== undefined) {
+    return { isSigned: Boolean(rec.isSigned), imgData: '' };
+  }
+  return null;
+}
+
+function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null {
+  const fromDetail = extractTopazPayload((event as CustomEvent<unknown>).detail);
+  if (fromDetail?.imgData) return fromDetail;
 
   const candidateElements: (Element | null)[] = [
     event.target as Element | null,
@@ -101,31 +143,25 @@ function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null 
     document.querySelector('SigPlusExtLite'),
   ];
 
-  const attrNames = [
-    'msgAttribute',
-    'messageAttribute',
-    'SigPlusExtLiteWrapperResponse',
-  ];
-
   for (const el of candidateElements) {
-    if (!el || typeof el.getAttribute !== 'function') continue;
-    for (const attr of attrNames) {
-      const rawAttr = el.getAttribute(attr);
-      if (rawAttr) {
-        try {
-          const parsed = JSON.parse(rawAttr);
-          if (parsed && (parsed.imgData || parsed.imageData || parsed.isSigned !== undefined)) {
-            return parsed as TopazSignResponsePayload;
-          }
-        } catch {
-          // seguir intentando
-        }
+    if (!el) continue;
+    if (el.attributes) {
+      for (let i = 0; i < el.attributes.length; i++) {
+        const attr = el.attributes[i];
+        if (!attr?.value) continue;
+        const parsed = extractTopazPayload(attr.value);
+        if (parsed?.imgData) return parsed;
       }
+    }
+    if (el.textContent && el.textContent.trim().length > 100) {
+      const fromText = extractTopazPayload(el.textContent);
+      if (fromText?.imgData) return fromText;
     }
   }
 
-  return null;
+  return fromDetail;
 }
+
 export function SignatureBlock({
   title,
 
@@ -330,6 +366,7 @@ export function SignatureBlock({
       dataEl = document.createElement('MyExtensionDataElement');
       dataEl.setAttribute('messageAttribute', jsonMessage);
       document.documentElement.appendChild(dataEl);
+dataEl.addEventListener('SignResponse', handleSignResponse, false);
 
       const signStartEvt = new CustomEvent('SignStartEvent', {
         bubbles: true,
