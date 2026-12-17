@@ -87,32 +87,48 @@ function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null 
       try {
         return JSON.parse(customDetail) as TopazSignResponsePayload;
       } catch {
-        // continuar con atributos del DOM
+        // continuar
       }
     } else if (typeof customDetail === 'object') {
       return customDetail as TopazSignResponsePayload;
     }
   }
 
-  const targetEl = event.target as Element | null;
-  if (targetEl && typeof targetEl.getAttribute === 'function') {
-    const rawAttr =
-      targetEl.getAttribute('msgAttribute') ||
-      targetEl.getAttribute('messageAttribute');
-    if (rawAttr) {
-      try {
-        return JSON.parse(rawAttr) as TopazSignResponsePayload;
-      } catch {
-        return null;
+  const candidateElements: (Element | null)[] = [
+    event.target as Element | null,
+    document.querySelector('MyExtensionDataElement'),
+    document.documentElement,
+    document.querySelector('SigPlusExtLite'),
+  ];
+
+  const attrNames = [
+    'msgAttribute',
+    'messageAttribute',
+    'SigPlusExtLiteWrapperResponse',
+  ];
+
+  for (const el of candidateElements) {
+    if (!el || typeof el.getAttribute !== 'function') continue;
+    for (const attr of attrNames) {
+      const rawAttr = el.getAttribute(attr);
+      if (rawAttr) {
+        try {
+          const parsed = JSON.parse(rawAttr);
+          if (parsed && (parsed.imgData || parsed.imageData || parsed.isSigned !== undefined)) {
+            return parsed as TopazSignResponsePayload;
+          }
+        } catch {
+          // seguir intentando
+        }
       }
     }
   }
 
   return null;
 }
-
 export function SignatureBlock({
   title,
+
   area,
   value,
   onChange,
@@ -242,7 +258,8 @@ export function SignatureBlock({
     let dataEl: HTMLElement | null = null;
 
     const cleanup = () => {
-      document.removeEventListener('SignResponse', handleSignResponse);
+      document.removeEventListener('SignResponse', handleSignResponse, true);
+
       if (timeoutId !== null) {
         window.clearTimeout(timeoutId);
         timeoutId = null;
@@ -260,25 +277,33 @@ export function SignatureBlock({
       if (finished) return;
       finished = true;
       cleanup();
-      setCapturingTopaz(false);
+            setCapturingTopaz(false);
       setTopazNotice(TOPAZ_NOT_DETECTED_MESSAGE);
       onNotify?.('info', TOPAZ_NOT_DETECTED_MESSAGE);
     };
 
     const handleSignResponse = (respEvent: Event) => {
       if (finished) return;
-      const payload = parseTopazResponseEvent(respEvent);
-      if (payload?.isSigned === true && typeof payload.imgData === 'string' && payload.imgData.trim()) {
+      const payload = parseTopazResponseEvent(respEvent) as Record<string, unknown> | null;
+      const rawImgCandidate =
+        (typeof payload?.imgData === 'string' && payload.imgData.trim()) ||
+        (typeof payload?.imageData === 'string' && payload.imageData.trim()) ||
+        '';
+      const signedOk =
+        payload?.isSigned === true ||
+        String(payload?.isSigned).toLowerCase() === 'true' ||
+        Boolean(rawImgCandidate);
+
+      if (signedOk && rawImgCandidate) {
         finished = true;
         cleanup();
         setCapturingTopaz(false);
         setTopazNotice(null);
 
-        const rawImg = payload.imgData.trim();
+        const rawImg = rawImgCandidate;
         const dataUrl = rawImg.startsWith('data:image/')
           ? rawImg
           : `data:image/png;base64,${rawImg}`;
-
         onChange({
           ...latestValueRef.current,
           firmaTipo: 'draw',
@@ -294,7 +319,7 @@ export function SignatureBlock({
     };
 
     topazCleanupRef.current = cleanup;
-    document.addEventListener('SignResponse', handleSignResponse);
+   document.addEventListener('SignResponse', handleSignResponse, true);
 
     timeoutId = window.setTimeout(() => {
       failTopaz();
@@ -314,6 +339,7 @@ export function SignatureBlock({
       dataEl.dispatchEvent(signStartEvt);
     } catch {
       failTopaz();
+
     }
   };
 
