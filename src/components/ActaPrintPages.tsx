@@ -610,7 +610,7 @@ export function ActaPrintPages({
                         <SafePrintImage
                           src={foto.url}
                           alt={foto.name || `Foto ${globalIndex}`}
-                          className={`block w-auto h-auto max-w-full ${photoGrid.imgMaxHeightClass} object-contain`}
+                          className={`block w-auto h-auto max-w-full max-h-[150px] object-contain`}
                           fallbackLabel="Foto no disponible"
                           onSettled={onImageSettled}
                         />
