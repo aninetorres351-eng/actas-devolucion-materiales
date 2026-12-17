@@ -126,24 +126,24 @@ function getCompactPhotoGridConfig(photoCount: number): CompactPhotoGridConfig {
   if (photoCount <= 3) {
     return {
       colsClass: 'grid-cols-3',
-      imgMaxHeightClass: 'max-h-[180px]',
+      imgMaxHeightClass: 'max-h-[135px]',
       gapClass: 'gap-3',
-      cellPaddingClass: 'py-1 pb-1.5',
+      cellPaddingClass: 'py-1',
     };
   }
   if (photoCount <= 6) {
     return {
       colsClass: 'grid-cols-3',
-      imgMaxHeightClass: 'max-h-[155px]',
-      gapClass: 'gap-3',
-      cellPaddingClass: 'py-1 pb-1.5',
+      imgMaxHeightClass: 'max-h-[120px]',
+      gapClass: 'gap-2.5',
+      cellPaddingClass: 'py-1',
     };
   }
   return {
     colsClass: 'grid-cols-3',
-    imgMaxHeightClass: 'max-h-[130px]',
-    gapClass: 'gap-2.5',
-    cellPaddingClass: 'py-0.5 pb-1',
+    imgMaxHeightClass: 'max-h-[105px]',
+    gapClass: 'gap-2',
+    cellPaddingClass: 'py-0.5',
   };
 }
 
@@ -229,32 +229,32 @@ function PrintSignatureColumn({
   onImageSettled?: () => void;
 }) {
   return (
-    <div className="flex flex-col border-r border-[#003366]/35 last:border-r-0">
-      <div className="bg-[#003366] text-white text-center font-bold text-[10px] tracking-wide py-1 pb-1.5 px-2 uppercase leading-normal">
+    <div className="flex flex-col h-auto overflow-visible border-r border-[#003366]/35 last:border-r-0">
+      <div className="bg-[#003366] text-white text-center font-bold text-[10px] tracking-wide py-1.5 px-2 uppercase leading-snug h-auto overflow-visible">
         {title}
       </div>
-      <div className="p-2 flex flex-col gap-1 text-[9.5px] leading-normal text-[#002244] bg-white flex-1">
-        <div className="flex items-baseline gap-2 leading-normal">
-          <span className="font-bold uppercase w-14 shrink-0 pb-1">FECHA :</span>
-          <span className="flex-1 font-mono tabular-nums text-[8.5px] leading-normal pb-1 whitespace-normal break-words">
+      <div className="p-2 flex flex-col gap-1 text-[9.5px] leading-snug text-[#002244] bg-white h-auto overflow-visible">
+        <div className="flex items-start gap-2 leading-snug h-auto overflow-visible">
+          <span className="font-bold uppercase w-14 shrink-0 py-0.5 leading-snug">FECHA :</span>
+          <span className="flex-1 min-w-0 font-mono tabular-nums text-[8.5px] leading-snug py-0.5 h-auto overflow-visible whitespace-normal break-words">
             {sig.fecha || ''}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          <span className="font-bold uppercase w-14 shrink-0 leading-normal pb-1">FIRMA:</span>
-          <div className="flex-1 min-h-[44px] py-0.5 flex items-center justify-center">
+        <div className="flex items-center gap-2 h-auto overflow-visible">
+          <span className="font-bold uppercase w-14 shrink-0 leading-snug py-0.5">FIRMA:</span>
+          <div className="flex-1 min-h-[38px] h-auto py-0.5 flex items-center justify-center overflow-visible">
             {sig.firmaTipo === 'draw' && sig.firmaImagen ? (
               <SafePrintImage
                 src={sig.firmaImagen}
                 alt={`Firma ${title}`}
-                className="w-auto h-auto max-h-10 max-w-full object-contain mx-auto block"
+                className="w-auto h-auto max-h-9 max-w-full object-contain mx-auto block"
                 compactFallback
                 fallbackLabel="Firma no disponible"
                 onSettled={onImageSettled}
               />
             ) : sig.firmaTipo === 'text' && sig.firmaTexto.trim() ? (
-              <span className="font-serif italic text-sm font-semibold text-[#003366] leading-normal pb-1">
+              <span className="font-serif italic text-sm font-semibold text-[#003366] leading-snug py-0.5 overflow-visible">
                 {sig.firmaTexto}
               </span>
             ) : (
@@ -263,16 +263,16 @@ function PrintSignatureColumn({
           </div>
         </div>
 
-        <div className="flex items-baseline gap-2 leading-normal">
-          <span className="font-bold uppercase w-14 shrink-0 pb-1">NOMBRE:</span>
-          <span className="flex-1 font-semibold uppercase leading-normal pb-1 whitespace-normal break-words">
+        <div className="flex items-start gap-2 leading-snug h-auto overflow-visible">
+          <span className="font-bold uppercase w-14 shrink-0 py-0.5 leading-snug">NOMBRE:</span>
+          <span className="flex-1 min-w-0 font-semibold uppercase leading-snug py-0.5 h-auto overflow-visible whitespace-normal break-words">
             {sig.nombre || ''}
           </span>
         </div>
 
-        <div className="flex items-baseline gap-2 leading-normal">
-          <span className="font-bold uppercase w-14 shrink-0 pb-1">CARGO:</span>
-          <span className="flex-1 font-semibold uppercase leading-normal pb-1 whitespace-normal break-words">
+        <div className="flex items-start gap-2 leading-snug h-auto overflow-visible">
+          <span className="font-bold uppercase w-14 shrink-0 py-0.5 leading-snug">CARGO:</span>
+          <span className="flex-1 min-w-0 font-semibold uppercase leading-snug py-0.5 h-auto overflow-visible whitespace-normal break-words">
             {sig.cargo || ''}
           </span>
         </div>
@@ -307,10 +307,10 @@ export function ActaPrintPages({
         return (
           <section
             key={page.pageNumber}
-            className={`print-page bg-white text-[#002244] flex flex-col ${
+            className={`print-page bg-white text-[#002244] flex flex-col h-auto overflow-visible ${
               showOnScreen
-                ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 min-w-[1060px] max-w-[1340px] min-h-[735px] mx-auto w-full'
-                : 'w-full min-h-[184mm]'
+                ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 min-w-[1060px] max-w-[1340px] min-h-[720px] mx-auto w-full'
+                : 'w-full min-h-[176mm]'
             }`}
           >
             {/* 1. ENCABEZADO SUPERIOR */}
@@ -427,13 +427,13 @@ export function ActaPrintPages({
             </div>
 
             {/* 3. BARRA AZUL CORPORATIVA */}
-            <div className="bg-[#EBF3FA] border-y-2 border-[#0066B3] text-[#002244] px-2.5 py-1.5 my-1 grid grid-cols-12 gap-2 items-center text-[9.5px] leading-normal">
-              <div className="col-span-4 flex items-baseline gap-1.5 min-w-0">
-                <span className="font-extrabold text-[#003366] shrink-0 pb-1">CC</span>
-                <span className="font-bold font-mono tabular-nums shrink-0 pb-1">
+            <div className="print-cc-bar bg-[#EBF3FA] border-y-2 border-[#0066B3] text-[#002244] px-2.5 py-1.5 my-1 grid grid-cols-12 gap-2 items-start text-[9.5px] leading-snug h-auto overflow-visible">
+              <div className="col-span-4 flex items-start gap-1.5 min-w-0 h-auto overflow-visible">
+                <span className="font-extrabold text-[#003366] shrink-0 py-0.5 leading-snug">CC</span>
+                <span className="font-bold font-mono tabular-nums shrink-0 py-0.5 leading-snug">
                   {acta.cc || (resolveCostCenterKey(acta) === 'OTROS' ? 'SIN C.C.' : '')}
                 </span>
-                <span className="font-bold text-[#0066B3] text-[8.5px] uppercase leading-normal pb-1 whitespace-normal break-words">
+                <span className="flex-1 min-w-0 font-bold text-[#0066B3] text-[8.5px] uppercase leading-snug py-0.5 h-auto overflow-visible whitespace-normal break-words">
                   {acta.cc_descripcion ||
                     (resolveCostCenterKey(acta) === 'OTROS'
                       ? acta.proyecto || 'OTROS PROYECTOS / SIN C.C.'
@@ -441,23 +441,27 @@ export function ActaPrintPages({
                 </span>
               </div>
 
-              <div className="col-span-2 flex items-baseline gap-1.5">
-                <span className="font-extrabold text-[#003366] shrink-0 pb-1">AREA</span>
-                <span className="font-bold uppercase leading-normal pb-1 break-words">{acta.area}</span>
+              <div className="col-span-2 flex items-start gap-1.5 min-w-0 h-auto overflow-visible">
+                <span className="font-extrabold text-[#003366] shrink-0 py-0.5 leading-snug">AREA</span>
+                <span className="flex-1 min-w-0 font-bold uppercase leading-snug py-0.5 h-auto overflow-visible whitespace-normal break-words">
+                  {acta.area}
+                </span>
               </div>
 
-              <div className="col-span-3 flex items-center gap-1.5">
-                <span className="font-extrabold text-[#003366] leading-normal pb-1 text-[8.5px] uppercase shrink-0">
+              <div className="col-span-3 flex items-start gap-1.5 min-w-0 h-auto overflow-visible">
+                <span className="font-extrabold text-[#003366] leading-snug py-0.5 text-[8.5px] uppercase shrink-0">
                   ORDEN DE COMPRA /<br />RESERVA
                 </span>
-                <span className="font-bold font-mono tabular-nums leading-normal pb-1 break-words">{acta.orden_compra}</span>
+                <span className="flex-1 min-w-0 font-bold font-mono tabular-nums leading-snug py-0.5 h-auto overflow-visible whitespace-normal break-words">
+                  {acta.orden_compra}
+                </span>
               </div>
 
-              <div className="col-span-3 flex items-baseline gap-1.5 min-w-0">
-                <span className="font-extrabold text-[#003366] text-[8.5px] leading-normal pb-1 uppercase shrink-0">
+              <div className="col-span-3 flex items-start gap-1.5 min-w-0 h-auto overflow-visible">
+                <span className="font-extrabold text-[#003366] text-[8.5px] leading-snug py-0.5 uppercase shrink-0">
                   {acta.documento_referencia || 'GUÍA DE REMISIÓN'}
                 </span>
-                <span className="font-bold font-mono tabular-nums leading-normal pb-1 whitespace-normal break-words">
+                <span className="flex-1 min-w-0 font-bold font-mono tabular-nums leading-snug py-0.5 h-auto overflow-visible whitespace-normal break-words">
                   {acta.guia_remision}
                 </span>
               </div>
@@ -465,89 +469,89 @@ export function ActaPrintPages({
 
             {/* 4. TABLA DE ÍTEMS (OCUPA EL ESPACIO DISPONIBLE HASTA FIRMAS EN LA ÚLTIMA HOJA) */}
             <div
-              className={`mt-1 border border-[#003366]/35 flex flex-col ${
+              className={`mt-1 border border-[#003366]/35 flex flex-col overflow-visible ${
                 isLastPage ? 'flex-1' : 'shrink-0'
               }`}
             >
-              <table className="w-full border-collapse text-[8.5px] leading-normal shrink-0">
+              <table className="w-full border-collapse text-[8.5px] leading-snug shrink-0 h-auto overflow-visible">
                 <thead>
-                  <tr className="bg-[#003366] text-white uppercase font-bold text-[8px] tracking-wide leading-normal">
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-8 text-center">ITEM</th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-20 text-center">
+                  <tr className="bg-[#003366] text-white uppercase font-bold text-[8px] tracking-wide leading-snug h-auto overflow-visible">
+                    <th className="py-1.5 px-1 border-r border-white/20 w-8 text-center">ITEM</th>
+                    <th className="py-1.5 px-1 border-r border-white/20 w-20 text-center">
                       CODIGO SISTEMA
                     </th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-22 text-center">
+                    <th className="py-1.5 px-1 border-r border-white/20 w-22 text-center">
                       CODIGO PPC
                     </th>
-                    <th className="py-1.5 pb-2 px-1.5 border-r border-white/20 text-center">
+                    <th className="py-1.5 px-1.5 border-r border-white/20 text-center">
                       DESCRIPCION
                     </th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-12 text-center">
+                    <th className="py-1.5 px-1 border-r border-white/20 w-12 text-center">
                       UND/MED
                     </th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-18 text-center leading-normal">
+                    <th className="py-1.5 px-1 border-r border-white/20 w-18 text-center leading-snug">
                       CANTIDAD DEVUELTA
                     </th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-18 text-center">OC</th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-14 text-center">
+                    <th className="py-1.5 px-1 border-r border-white/20 w-18 text-center">OC</th>
+                    <th className="py-1.5 px-1 border-r border-white/20 w-14 text-center">
                       PROVEEDOR
                     </th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-18 text-center">TAG</th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-12 text-center">
+                    <th className="py-1.5 px-1 border-r border-white/20 w-18 text-center">TAG</th>
+                    <th className="py-1.5 px-1 border-r border-white/20 w-12 text-center">
                       COLADA
                     </th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-22 text-center">SERIE</th>
-                    <th className="py-1.5 pb-2 px-1 border-r border-white/20 w-22 text-center">
+                    <th className="py-1.5 px-1 border-r border-white/20 w-22 text-center">SERIE</th>
+                    <th className="py-1.5 px-1 border-r border-white/20 w-22 text-center">
                       UBICACIÓN
                     </th>
-                    <th className="py-1.5 pb-2 px-1 w-24 text-center">OBSERVACIONES</th>
+                    <th className="py-1.5 px-1 w-24 text-center">OBSERVACIONES</th>
                   </tr>
                 </thead>
                 <tbody>
                   {page.rows.map(({ itemNumber, data }, idx) => (
                     <tr
                       key={itemNumber}
-                      className={`border-t border-[#003366]/15 leading-normal ${
+                      className={`h-auto leading-snug overflow-visible border-t border-[#003366]/15 ${
                         idx % 2 === 1 ? 'bg-[#F8FBFE]' : 'bg-white'
                       }`}
                     >
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-bold font-mono tabular-nums leading-normal align-middle border-r border-[#003366]/15 text-[#003366]`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-bold font-mono tabular-nums leading-snug align-middle overflow-visible border-r border-[#003366]/15 text-[#003366]`}>
                         {itemNumber}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-semibold font-mono leading-normal align-middle whitespace-normal break-words border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-semibold font-mono leading-snug align-middle overflow-visible whitespace-normal break-words border-r border-[#003366]/15`}>
                         {data?.codigo_sistema || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-semibold font-mono leading-normal align-middle whitespace-normal break-words border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-semibold font-mono leading-snug align-middle overflow-visible whitespace-normal break-words border-r border-[#003366]/15`}>
                         {data?.codigo_ppc || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1.5 text-left font-semibold leading-normal align-middle whitespace-normal break-words border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1.5 text-left font-semibold leading-snug align-middle overflow-visible whitespace-normal break-words border-r border-[#003366]/15`}>
                         {data?.descripcion || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-medium leading-normal align-middle border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-medium leading-snug align-middle overflow-visible border-r border-[#003366]/15`}>
                         {data ? data.und_med : ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-bold font-mono tabular-nums leading-normal align-middle border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-bold font-mono tabular-nums leading-snug align-middle overflow-visible border-r border-[#003366]/15`}>
                         {data?.cantidad_devuelta || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-mono tabular-nums font-semibold leading-normal align-middle whitespace-normal break-words border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-mono tabular-nums font-semibold leading-snug align-middle overflow-visible whitespace-normal break-words border-r border-[#003366]/15`}>
                         {data?.oc || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-semibold leading-normal align-middle whitespace-normal break-words border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-semibold leading-snug align-middle overflow-visible whitespace-normal break-words border-r border-[#003366]/15`}>
                         {data?.proveedor || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-mono font-semibold leading-normal align-middle whitespace-normal break-words border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-mono font-semibold leading-snug align-middle overflow-visible whitespace-normal break-words border-r border-[#003366]/15`}>
                         {data?.tag || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-mono font-semibold leading-normal align-middle whitespace-normal break-words border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-mono font-semibold leading-snug align-middle overflow-visible whitespace-normal break-words border-r border-[#003366]/15`}>
                         {data?.colada || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-mono tabular-nums font-semibold leading-normal align-middle whitespace-normal break-words border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-mono tabular-nums font-semibold leading-snug align-middle overflow-visible whitespace-normal break-words border-r border-[#003366]/15`}>
                         {data?.serie || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-semibold leading-normal align-middle whitespace-normal break-words border-r border-[#003366]/15`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-semibold leading-snug align-middle overflow-visible whitespace-normal break-words border-r border-[#003366]/15`}>
                         {data?.ubicacion || ''}
                       </td>
-                      <td className={`${photoGrid.cellPaddingClass} px-1 text-center font-bold leading-normal align-middle whitespace-normal break-words text-[#B91C1C]`}>
+                      <td className={`${photoGrid.cellPaddingClass} h-auto px-1 text-center font-bold leading-snug align-middle overflow-visible whitespace-normal break-words text-[#B91C1C]`}>
                         {data?.observaciones || ''}
                       </td>
                     </tr>

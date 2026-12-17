@@ -67,7 +67,7 @@
   .print-page {
     display: flex !important;
     flex-direction: column !important;
-    min-height: 184mm !important;
+    min-height: 176mm !important;
     height: auto !important;
     box-sizing: border-box !important;
     overflow: visible !important;
@@ -90,6 +90,8 @@
     height: auto !important;
   }
 
+  .print-cc-bar,
+  .print-cc-bar *,
   .print-signatures-block,
   .print-signatures-block * {
     overflow: visible !important;
@@ -119,7 +121,7 @@
     width: auto !important;
     height: auto !important;
     max-width: 100% !important;
-    max-height: 52mm !important;
+    max-height: 135px !important;
     object-fit: contain !important;
     border: none !important;
     background: transparent !important;
