@@ -466,18 +466,62 @@ export function ActaDocument({
 
   const handleDirectDownloadPdf = async () => {
     if (exportingPdf) return;
+    const PRINT_BLOCKED_MSG =
+      'Para descargar o imprimir, abre la app en una pestaña nueva o usa Imprimir (Navegador)';
     const previousTitle = document.title;
     const hasMissingPhotos = (acta.fotos || []).some((f) => !f.url);
 
-    if (!hasMissingPhotos) {
-      const cleanReg = (acta.numero_registro || '').trim();
-      document.title = cleanReg ? `${cleanReg} - Acta de Devolución` : 'Acta de Devolución';
+    const runPrint = (numeroRegistro?: string) => {
+      const numeroActa =
+        (numeroRegistro || 'SIN_REGISTRO').trim().replace(/[^a-zA-Z0-9_-]/g, '_') ||
+        'SIN_REGISTRO';
+      document.title = 'Acta_' + numeroActa;
+
+      let beforePrintFired = false;
+      let afterPrintFired = false;
+      const onBeforePrint = () => {
+        beforePrintFired = true;
+      };
       const cleanupTitle = () => {
+        afterPrintFired = true;
         document.title = previousTitle;
+        setPrintActa(null);
+        window.removeEventListener('beforeprint', onBeforePrint);
         window.removeEventListener('afterprint', cleanupTitle);
       };
+      window.addEventListener('beforeprint', onBeforePrint, { once: true });
       window.addEventListener('afterprint', cleanupTitle, { once: true });
-      window.print();
+
+      const inIframe = (() => {
+        try {
+          return window.self !== window.top;
+        } catch {
+          return true;
+        }
+      })();
+
+      const startedAt = Date.now();
+      try {
+        window.print();
+      } catch {
+        cleanupTitle();
+        onNotify('info', PRINT_BLOCKED_MSG);
+        return;
+      }
+
+      const elapsed = Date.now() - startedAt;
+      if (inIframe && !beforePrintFired && !afterPrintFired && elapsed < 100) {
+        window.setTimeout(() => {
+          if (!beforePrintFired && !afterPrintFired) {
+            cleanupTitle();
+            onNotify('info', PRINT_BLOCKED_MSG);
+          }
+        }, 250);
+      }
+    };
+
+    if (!hasMissingPhotos) {
+      runPrint(acta.numero_registro);
       return;
     }
 
@@ -492,17 +536,7 @@ export function ActaDocument({
       }
       await waitForNextPaint(1);
 
-      const cleanReg = (hydrated.numero_registro || '').trim();
-      document.title = cleanReg ? `${cleanReg} - Acta de Devolución` : 'Acta de Devolución';
-
-      const cleanupTitle = () => {
-        document.title = previousTitle;
-        setPrintActa(null);
-        window.removeEventListener('afterprint', cleanupTitle);
-      };
-      window.addEventListener('afterprint', cleanupTitle, { once: true });
-
-      window.print();
+      runPrint(hydrated.numero_registro);
     } catch (err: unknown) {
       document.title = previousTitle;
       setPrintActa(null);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertCircle,
   Camera,
   CheckCircle2,
   Download,
@@ -91,6 +92,7 @@ export function ActaPdfPreviewModal({
   const [exportingPdf, setExportingPdf] = useState(false);
   const [exportStage, setExportStage] = useState<string>('Generando PDF...');
   const [preparingPrint, setPreparingPrint] = useState(false);
+  const [printBlockedNotice, setPrintBlockedNotice] = useState<string | null>(null);
   const [busyPdfId, setBusyPdfId] = useState<string | null>(null);
   const [imageTick, setImageTick] = useState(0);
   const [pdfRenderStates, setPdfRenderStates] = useState<Record<string, RenderedPdfState>>({});
@@ -461,13 +463,87 @@ export function ActaPdfPreviewModal({
     }
   };
 
+  const PRINT_BLOCKED_MSG =
+    'Para descargar o imprimir, abre la app en una pestaña nueva o usa Imprimir (Navegador)';
+
+  const executeWindowPrint = (numeroRegistro?: string) => {
+    const previousTitle = document.title;
+    const numeroActa =
+      (numeroRegistro || 'SIN_REGISTRO').trim().replace(/[^a-zA-Z0-9_-]/g, '_') ||
+      'SIN_REGISTRO';
+
+    setPrintBlockedNotice(null);
+    document.title = 'Acta_' + numeroActa;
+    document.body.classList.add('printing-preview-modal');
+
+    let beforePrintFired = false;
+    let afterPrintFired = false;
+
+    const onBeforePrint = () => {
+      beforePrintFired = true;
+    };
+    const cleanupPrint = () => {
+      afterPrintFired = true;
+      document.body.classList.remove('printing-preview-modal');
+      document.title = previousTitle;
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', cleanupPrint);
+    };
+
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+    window.addEventListener('afterprint', cleanupPrint, { once: true });
+
+    const inIframe = (() => {
+      try {
+        return window.self !== window.top;
+      } catch {
+        return true;
+      }
+    })();
+
+    const startedAt = Date.now();
+    try {
+      window.print();
+    } catch {
+      cleanupPrint();
+      setPrintBlockedNotice(PRINT_BLOCKED_MSG);
+      onNotify('info', PRINT_BLOCKED_MSG);
+      return;
+    }
+
+    const elapsed = Date.now() - startedAt;
+    if (inIframe && !beforePrintFired && !afterPrintFired && elapsed < 100) {
+      window.setTimeout(() => {
+        if (!beforePrintFired && !afterPrintFired && mountedRef.current) {
+          cleanupPrint();
+          setPrintBlockedNotice(PRINT_BLOCKED_MSG);
+          onNotify('info', PRINT_BLOCKED_MSG);
+        }
+      }, 250);
+    }
+  };
+
   const triggerNativePrint = async () => {
     if (preparingPrint || exportingPdf) return;
+
+    // Si todo el contenido y multimedia ya están listos, ejecutar window.print() de forma síncrona
+    // para conservar la activación directa del clic del usuario sin perder permisos en navegadores/iframes.
+    const current = displayActaRef.current;
+    const readyNow =
+      !hasMissingAttachmentUrls(current) &&
+      pendingPdfCount === 0 &&
+      pendingPreviewImages === 0 &&
+      !hydrating;
+
+    if (readyNow) {
+      executeWindowPrint(current.numero_registro);
+      return;
+    }
+
     setPreparingPrint(true);
     setExportingPdf(true);
     setExportStage('Preparando impresión PDF...');
 
-    const previousTitle = document.title;
     try {
       const hydrated = await ensureFullyHydrated();
 
@@ -488,21 +564,9 @@ export function ActaPdfPreviewModal({
 
       if (!mountedRef.current) return;
 
-      const cleanReg = (hydrated.numero_registro || '').trim();
-      document.title = cleanReg ? `${cleanReg} - Acta de Devolución` : 'Acta de Devolución';
-      document.body.classList.add('printing-preview-modal');
-
-      const cleanupPrint = () => {
-        document.body.classList.remove('printing-preview-modal');
-        document.title = previousTitle;
-        window.removeEventListener('afterprint', cleanupPrint);
-      };
-      window.addEventListener('afterprint', cleanupPrint, { once: true });
-
-      window.print();
+      executeWindowPrint(hydrated.numero_registro);
     } catch (err: unknown) {
       document.body.classList.remove('printing-preview-modal');
-      document.title = previousTitle;
       onNotify('error', err instanceof Error ? err.message : 'No se pudo preparar la impresión.');
     } finally {
       if (mountedRef.current) {
@@ -513,8 +577,12 @@ export function ActaPdfPreviewModal({
     }
   };
 
-  const handleDownloadMergedPdf = triggerNativePrint;
-  const handleBrowserPrint = triggerNativePrint;
+  const handleDownloadMergedPdf = () => {
+    void triggerNativePrint();
+  };
+  const handleBrowserPrint = () => {
+    void triggerNativePrint();
+  };
 
   // Páginas renderizadas de PDFs de respaldo para incluirlas al imprimir con window.print()
   const printablePdfPages = useMemo(() => {
@@ -663,6 +731,23 @@ export function ActaPdfPreviewModal({
               </button>
             </div>
           </div>
+
+          {printBlockedNotice && (
+            <div className="bg-amber-50 border-b border-amber-300 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-amber-950">
+              <div className="flex items-center gap-2 font-semibold">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>{printBlockedNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrintBlockedNotice(null)}
+                className="p-1 text-amber-700 hover:text-amber-950 cursor-pointer shrink-0"
+                aria-label="Cerrar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Acceso rápido a PDFs adjuntos */}
           {pdfsList.length > 0 && (
