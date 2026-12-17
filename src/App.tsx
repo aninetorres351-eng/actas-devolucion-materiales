@@ -1402,7 +1402,7 @@ function MainApp() {
           : acta.numero_registro;
       const cleanedMedia = stripBase64FromMetadata(acta.fotos, acta.pdfs);
 
-      // Fecha y hora automática (DD/MM/AAAA HH:MM AM/PM) en el bloque de firma al guardar
+      // Fecha y hora automática (DD/MM/AAAA HH:MM AM/PM) en los bloques de firma al guardar
       const hasAlmacenSig = hasSignatureData(acta.firmas.almacen);
       const almacenHasAmPm = /\b(AM|PM)\b/i.test(acta.firmas.almacen.fecha || '');
       const stampedAlmacen = {
@@ -1414,9 +1414,29 @@ function MainApp() {
             : acta.firmas.almacen.fecha || nowDateTime,
       };
 
+      const hasLogisticaSig = hasSignatureData(acta.firmas.logistica);
+      const stampedLogistica = {
+        ...acta.firmas.logistica,
+        fecha:
+          hasLogisticaSig && !(acta.firmas.logistica.fecha || '').trim()
+            ? nowDateTime
+            : acta.firmas.logistica.fecha || '',
+      };
+
+      const hasQaqcSig = hasSignatureData(acta.firmas.qaqc);
+      const stampedQaqc = {
+        ...acta.firmas.qaqc,
+        fecha:
+          hasQaqcSig && !(acta.firmas.qaqc.fecha || '').trim()
+            ? nowDateTime
+            : acta.firmas.qaqc.fecha || '',
+      };
+
       const stampedFirmas = {
         ...acta.firmas,
         almacen: stampedAlmacen,
+        qaqc: stampedQaqc,
+        logistica: stampedLogistica,
       };
 
       const creatorName =

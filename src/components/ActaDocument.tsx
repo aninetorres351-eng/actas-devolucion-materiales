@@ -1692,6 +1692,7 @@ export function ActaDocument({
                 <SignatureBlock
                   title="LOGISTICA PPC"
                   area="LOGISTICA"
+                  enableTopaz
                   readOnly={readOnly}
                   value={acta.firmas.logistica}
                   firmantesDirectory={firmantesDirectory}

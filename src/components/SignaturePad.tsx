@@ -6,6 +6,7 @@ import {
   ImageUp,
   List,
   Loader2,
+  PenLine,
   PenTool,
   RotateCcw,
   Type,
@@ -54,9 +55,61 @@ interface SignaturePadProps {
   }) => Promise<void> | void;
   onClear?: () => void;
   onNotify?: (type: 'success' | 'error' | 'info', message: string) => void;
+  enableTopaz?: boolean;
 }
 
 const CUSTOM_SIGNER_OPTION = '__CUSTOM_SIGNER__';
+
+const TOPAZ_SIGN_CONFIG = {
+  imageFormat: 1,
+  imageX: 400,
+  imageY: 150,
+  imageTransparency: true,
+  imageScaling: false,
+  maxUpScalePercent: 0.0,
+  rawDataFormat: 'ENC',
+  minSigPoints: 25,
+};
+
+const TOPAZ_TIMEOUT_MS = 60000;
+const TOPAZ_NOT_DETECTED_MESSAGE =
+  'No se detectó el pad Topaz o falta activar la extensión SigPlusExtLite en este navegador. Puedes firmar manualmente en el recuadro.';
+
+interface TopazSignResponsePayload {
+  isSigned?: boolean;
+  imgData?: string;
+}
+
+function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null {
+  const customDetail = (event as CustomEvent<unknown>).detail;
+  if (customDetail !== undefined && customDetail !== null) {
+    if (typeof customDetail === 'string') {
+      try {
+        return JSON.parse(customDetail) as TopazSignResponsePayload;
+      } catch {
+        // continuar con atributos del DOM
+      }
+    } else if (typeof customDetail === 'object') {
+      return customDetail as TopazSignResponsePayload;
+    }
+  }
+
+  const targetEl = event.target as Element | null;
+  if (targetEl && typeof targetEl.getAttribute === 'function') {
+    const rawAttr =
+      targetEl.getAttribute('msgAttribute') ||
+      targetEl.getAttribute('messageAttribute');
+    if (rawAttr) {
+      try {
+        return JSON.parse(rawAttr) as TopazSignResponsePayload;
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  return null;
+}
 
 export function SignatureBlock({
   title,
@@ -73,16 +126,27 @@ export function SignatureBlock({
   onSaveSignerDefault,
   onClear,
   onNotify,
+  enableTopaz = area === 'LOGISTICA',
 }: SignaturePadProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [customNameMode, setCustomNameMode] = useState(false);
   const [lookingUpSigner, setLookingUpSigner] = useState(false);
+  const [capturingTopaz, setCapturingTopaz] = useState(false);
+  const [topazNotice, setTopazNotice] = useState<string | null>(null);
 
   const latestValueRef = useRef(value);
   latestValueRef.current = value;
   const activeLookupTokenRef = useRef(0);
+  const topazCleanupRef = useRef<(() => void) | null>(null);
 
   const hasSignature = hasSignatureData(value);
+
+  useEffect(() => {
+    return () => {
+      topazCleanupRef.current?.();
+      topazCleanupRef.current = null;
+    };
+  }, []);
 
   // Combinar opciones base (si existen) con firmantes guardados en Firestore y Cloud SQL
   const mergedOptions = useMemo<MergedSignerOption[]>(() => {
@@ -152,12 +216,105 @@ export function SignatureBlock({
 
   const handleClearSignature = (e: React.MouseEvent) => {
     e.stopPropagation();
+    topazCleanupRef.current?.();
+    topazCleanupRef.current = null;
+    setCapturingTopaz(false);
+    setTopazNotice(null);
     onClear?.();
     onChange({
       ...value,
       firmaImagen: '',
       firmaTexto: '',
     });
+  };
+
+  const handleTopazSign = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (readOnly || capturingTopaz) return;
+
+    topazCleanupRef.current?.();
+    topazCleanupRef.current = null;
+    setTopazNotice(null);
+    setCapturingTopaz(true);
+
+    let finished = false;
+    let timeoutId: number | null = null;
+    let dataEl: HTMLElement | null = null;
+
+    const cleanup = () => {
+      document.removeEventListener('SignResponse', handleSignResponse);
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+      if (dataEl && dataEl.parentNode) {
+        dataEl.parentNode.removeChild(dataEl);
+        dataEl = null;
+      }
+      if (topazCleanupRef.current === cleanup) {
+        topazCleanupRef.current = null;
+      }
+    };
+
+    const failTopaz = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      setCapturingTopaz(false);
+      setTopazNotice(TOPAZ_NOT_DETECTED_MESSAGE);
+      onNotify?.('info', TOPAZ_NOT_DETECTED_MESSAGE);
+    };
+
+    const handleSignResponse = (respEvent: Event) => {
+      if (finished) return;
+      const payload = parseTopazResponseEvent(respEvent);
+      if (payload?.isSigned === true && typeof payload.imgData === 'string' && payload.imgData.trim()) {
+        finished = true;
+        cleanup();
+        setCapturingTopaz(false);
+        setTopazNotice(null);
+
+        const rawImg = payload.imgData.trim();
+        const dataUrl = rawImg.startsWith('data:image/')
+          ? rawImg
+          : `data:image/png;base64,${rawImg}`;
+
+        onChange({
+          ...latestValueRef.current,
+          firmaTipo: 'draw',
+          firmaImagen: dataUrl,
+          firmaTexto: '',
+          fecha: formatDateTimeAmPm(),
+        });
+        onNotify?.('success', `Firma capturada con Topaz para ${title}.`);
+        return;
+      }
+
+      failTopaz();
+    };
+
+    topazCleanupRef.current = cleanup;
+    document.addEventListener('SignResponse', handleSignResponse);
+
+    timeoutId = window.setTimeout(() => {
+      failTopaz();
+    }, TOPAZ_TIMEOUT_MS);
+
+    try {
+      const jsonMessage = JSON.stringify(TOPAZ_SIGN_CONFIG);
+      dataEl = document.createElement('MyExtensionDataElement');
+      dataEl.setAttribute('messageAttribute', jsonMessage);
+      document.documentElement.appendChild(dataEl);
+
+      const signStartEvt = new CustomEvent('SignStartEvent', {
+        bubbles: true,
+        cancelable: false,
+        detail: TOPAZ_SIGN_CONFIG,
+      });
+      dataEl.dispatchEvent(signStartEvt);
+    } catch {
+      failTopaz();
+    }
   };
 
   const applyRecordToSignature = (
@@ -380,6 +537,52 @@ export function SignatureBlock({
               )}
             </div>
 
+            {!readOnly && enableTopaz && (
+              <div className="no-print flex flex-col gap-1.5 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={capturingTopaz}
+                    onClick={handleTopazSign}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-[10px] font-semibold text-white bg-[#003366] hover:bg-[#004488] disabled:opacity-65 rounded shadow-xs transition-colors cursor-pointer"
+                    title="Capturar firma usando pad Topaz (SigPlusExtLite)"
+                  >
+                    {capturingTopaz ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <PenLine className="w-3 h-3" />
+                    )}
+                    {capturingTopaz ? 'Esperando Topaz...' : 'Firmar con Topaz'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearSignature}
+                    className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-300 rounded transition-colors cursor-pointer"
+                    title="Limpiar firma de LOGISTICA PPC"
+                  >
+                    <Eraser className="w-3 h-3" />
+                    Limpiar
+                  </button>
+                </div>
+
+                {capturingTopaz && (
+                  <p className="text-[10px] leading-snug text-[#0066B3] bg-[#EBF3FA] border border-[#0066B3]/30 rounded px-2 py-1.5 flex items-center gap-1.5 font-medium">
+                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                    <span>Esperando firma en el pad Topaz...</span>
+                  </p>
+                )}
+
+                {!capturingTopaz && topazNotice && (
+                  <p
+                    role="alert"
+                    className="text-[10px] leading-snug text-amber-900 bg-amber-50 border border-amber-300 rounded px-2 py-1.5"
+                  >
+                    {topazNotice}
+                  </p>
+                )}
+              </div>
+            )}
+
             {!readOnly && canSaveDefault && (
               <div className="no-print flex flex-wrap items-center justify-end gap-2 text-[9.5px]">
                 {selectedHasSavedSignature && !hasSignature && (
@@ -503,6 +706,7 @@ export function SignatureBlock({
               ...updated,
               fecha: stamp,
             };
+            setTopazNotice(null);
             onChange(stamped);
             setIsModalOpen(false);
             if (saveAsDefault && onSaveSignerDefault && hasSignatureData(stamped)) {

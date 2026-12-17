@@ -200,7 +200,7 @@ function SafePrintImage({
     <img
       src={cleanSrc}
       alt={alt}
-      crossOrigin={useCors ? 'anonymous' : undefined}
+      crossOrigin={isRemoteHttp && useCors ? 'anonymous' : undefined}
       referrerPolicy="no-referrer"
       className={className}
       onLoad={() => {
@@ -243,7 +243,7 @@ function PrintSignatureColumn({
 
         <div className="flex items-center gap-2 h-auto overflow-visible">
           <span className="font-bold uppercase w-14 shrink-0 leading-snug py-0.5">FIRMA:</span>
-          <div className="flex-1 min-h-[38px] h-auto py-0.5 flex items-center justify-center overflow-visible">
+          <div className="flex-1 min-h-[38px] h-auto py-0.5 border-b border-[#003366]/35 flex items-center justify-center overflow-visible">
             {sig.firmaTipo === 'draw' && sig.firmaImagen ? (
               <SafePrintImage
                 src={sig.firmaImagen}
@@ -254,7 +254,7 @@ function PrintSignatureColumn({
                 onSettled={onImageSettled}
               />
             ) : sig.firmaTipo === 'text' && sig.firmaTexto.trim() ? (
-              <span className="font-serif italic text-sm font-semibold text-[#003366] leading-snug py-0.5 overflow-visible">
+              <span className="font-serif italic text-sm font-semibold text-[#003366] leading-snug py-0.5 overflow-visible text-center">
                 {sig.firmaTexto}
               </span>
             ) : (

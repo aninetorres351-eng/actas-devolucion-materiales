@@ -204,6 +204,10 @@ function lockProportionalImageSizes(sourcePage: HTMLElement, clonedPage: HTMLEle
       dstImg.style.maxHeight = 'none';
       dstImg.style.objectFit = 'contain';
       dstImg.style.display = 'block';
+      if (isSig || isPhoto) {
+        dstImg.style.marginLeft = 'auto';
+        dstImg.style.marginRight = 'auto';
+      }
     }
   }
 }
