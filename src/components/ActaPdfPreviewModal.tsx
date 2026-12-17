@@ -19,6 +19,7 @@ import {
   triggerAttachmentDownload,
 } from '../lib/attachmentHelpers';
 import {
+  exportActaPagesToPdf,
   waitForImagesInContainer,
   waitForNextPaint,
 } from '../lib/pdfExport';
@@ -577,9 +578,58 @@ export function ActaPdfPreviewModal({
     }
   };
 
-  const handleDownloadMergedPdf = () => {
-    void triggerNativePrint();
+  const handleDownloadMergedPdf = async () => {
+    if (exportingPdf || preparingPrint) return;
+    setExportingPdf(true);
+    setPrintBlockedNotice(null);
+    setExportStage('Preparando PDF...');
+
+    try {
+      const hydrated = await ensureFullyHydrated();
+      await waitForNextPaint(2);
+
+      const container = previewPagesRef.current;
+      if (!container) {
+        throw new Error('No se encontró el contenedor de páginas del acta.');
+      }
+
+      const result = await exportActaPagesToPdf(
+        container,
+        hydrated.numero_registro,
+        hydrated.pdfs || [],
+        (stage) => {
+          if (mountedRef.current) setExportStage(stage);
+        }
+      );
+
+      if (result.skippedPdfs.length > 0) {
+        onNotify(
+          'info',
+          `PDF generado (${result.fileName}). No se pudieron fusionar: ${result.skippedPdfs.join(', ')}`
+        );
+      } else {
+        onNotify(
+          'success',
+          `PDF descargado: ${result.fileName} (${result.pagesCount} hoja${
+            result.pagesCount > 1 ? 's' : ''
+          } A4 horizontal${
+            result.mergedPages > 0 ? ` + ${result.mergedPages} pág. de respaldo` : ''
+          }).`
+        );
+      }
+    } catch (err: unknown) {
+      onNotify(
+        'error',
+        err instanceof Error ? err.message : 'No se pudo generar el archivo PDF.'
+      );
+    } finally {
+      if (mountedRef.current) {
+        setExportingPdf(false);
+        setExportStage('Generando PDF...');
+      }
+    }
   };
+
   const handleBrowserPrint = () => {
     void triggerNativePrint();
   };
