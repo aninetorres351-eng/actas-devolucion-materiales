@@ -126,96 +126,40 @@ interface CompactPhotoGridConfig {
 function getCompactPhotoGridConfig(photoCount: number): CompactPhotoGridConfig {
   if (photoCount <= 0) {
     return {
-      colsClass: 'grid-cols-4',
-      imgMaxHeightClass: 'max-h-[180px]',
-      gapClass: 'gap-2',
+      colsClass: 'grid-cols-3',
+      imgMaxHeightClass: 'max-h-[175px]',
+      gapClass: 'gap-3',
       cellPaddingClass: 'py-1.5 pb-2',
     };
   }
-  if (photoCount <= 2) {
-    return {
-      colsClass: 'grid-cols-2',
-      imgMaxHeightClass: 'max-h-[180px]',
-      gapClass: 'gap-2',
-      cellPaddingClass: 'py-1 pb-1.5',
-    };
-  }
-  if (photoCount === 3) {
+  if (photoCount <= 3) {
     return {
       colsClass: 'grid-cols-3',
-      imgMaxHeightClass: 'max-h-[160px]',
-      gapClass: 'gap-2',
+      imgMaxHeightClass: 'max-h-[165px]',
+      gapClass: 'gap-3',
       cellPaddingClass: 'py-1 pb-1.5',
     };
   }
-  if (photoCount === 4) {
+  if (photoCount <= 4) {
     return {
       colsClass: 'grid-cols-4',
-      imgMaxHeightClass: 'max-h-[145px]',
-      gapClass: 'gap-1.5',
+      imgMaxHeightClass: 'max-h-[150px]',
+      gapClass: 'gap-2.5',
       cellPaddingClass: 'py-1 pb-1.5',
     };
   }
-  if (photoCount === 5) {
+  if (photoCount <= 8) {
     return {
-      colsClass: 'grid-cols-5',
-      imgMaxHeightClass: 'max-h-[125px]',
-      gapClass: 'gap-1.5',
+      colsClass: 'grid-cols-4',
+      imgMaxHeightClass: 'max-h-[135px]',
+      gapClass: 'gap-2.5',
       cellPaddingClass: 'py-1 pb-1.5',
-    };
-  }
-  if (photoCount === 6) {
-    return {
-      colsClass: 'grid-cols-6',
-      imgMaxHeightClass: 'max-h-[115px]',
-      gapClass: 'gap-1.5',
-      cellPaddingClass: 'py-1 pb-1.5',
-    };
-  }
-  if (photoCount === 7) {
-    return {
-      colsClass: 'grid-cols-7',
-      imgMaxHeightClass: 'max-h-[105px]',
-      gapClass: 'gap-1.5',
-      cellPaddingClass: 'py-1 pb-1.5',
-    };
-  }
-  if (photoCount === 8) {
-    return {
-      colsClass: 'grid-cols-8',
-      imgMaxHeightClass: 'max-h-[95px]',
-      gapClass: 'gap-1',
-      cellPaddingClass: 'py-1 pb-1.5',
-    };
-  }
-  if (photoCount <= 10) {
-    return {
-      colsClass: 'grid-cols-5',
-      imgMaxHeightClass: 'max-h-[82px]',
-      gapClass: 'gap-1.5',
-      cellPaddingClass: 'py-0.5 pb-1',
-    };
-  }
-  if (photoCount <= 12) {
-    return {
-      colsClass: 'grid-cols-6',
-      imgMaxHeightClass: 'max-h-[78px]',
-      gapClass: 'gap-1',
-      cellPaddingClass: 'py-0.5 pb-1',
-    };
-  }
-  if (photoCount <= 14) {
-    return {
-      colsClass: 'grid-cols-7',
-      imgMaxHeightClass: 'max-h-[72px]',
-      gapClass: 'gap-1',
-      cellPaddingClass: 'py-0.5 pb-1',
     };
   }
   return {
-    colsClass: 'grid-cols-7',
-    imgMaxHeightClass: 'max-h-[60px]',
-    gapClass: 'gap-1',
+    colsClass: 'grid-cols-4',
+    imgMaxHeightClass: 'max-h-[115px]',
+    gapClass: 'gap-2',
     cellPaddingClass: 'py-0.5 pb-1',
   };
 }
@@ -262,16 +206,11 @@ function SafePrintImage({
       );
     }
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center gap-1 bg-slate-100 text-slate-500 p-1.5 text-center">
-        <ImageOff className="w-4 h-4 text-slate-400 shrink-0" />
-        <span className="text-[8px] font-semibold leading-tight">
-          {fallbackLabel || 'No se pudo cargar'}
+      <div className="flex flex-col items-start justify-center gap-1 text-slate-400 py-2">
+        <ImageOff className="w-4 h-4 shrink-0" />
+        <span className="text-[8px] font-semibold leading-normal">
+          {fallbackLabel || 'No disponible'}
         </span>
-        {alt && (
-          <span className="text-[7px] text-slate-400 max-w-full truncate" title={alt}>
-            {alt}
-          </span>
-        )}
       </div>
     );
   }
@@ -676,10 +615,10 @@ export function ActaPrintPages({
               </div>
             </div>
 
-            {/* 6. REGISTRO FOTOGRÁFICO / SUSTENTOS (TODAS LAS FOTOS EN CADA HOJA) */}
+            {/* 6. REGISTRO FOTOGRÁFICO / SUSTENTOS (CUADRÍCULA DE IZQUIERDA A DERECHA SIN BORDES) */}
             {pagePhotos.length > 0 && (
-              <div className="mt-1.5 shrink-0 print-photo-block print-break-avoid">
-                <div className="flex items-center justify-between gap-2 text-[8px] font-extrabold text-[#003366] uppercase tracking-wide leading-normal pb-1">
+              <div className="mt-2 shrink-0 print-photo-block">
+                <div className="flex items-center justify-between gap-2 text-[8px] font-extrabold text-[#003366] uppercase tracking-wide leading-normal pb-1.5">
                   <span className="inline-flex items-center gap-1.5">
                     <Camera className="w-3 h-3 text-[#0066B3] shrink-0" />
                     <span>REGISTRO FOTOGRÁFICO / SUSTENTOS</span>
@@ -688,34 +627,27 @@ export function ActaPrintPages({
                     {totalPhotosBadge}
                   </span>
                 </div>
-                <div className={`grid ${photoGrid.colsClass} ${photoGrid.gapClass} items-stretch`}>
+                <div className={`grid ${photoGrid.colsClass} ${photoGrid.gapClass} items-start justify-items-start`}>
                   {pagePhotos.map(({ foto, globalIndex }) => (
                     <div
                       key={`${page.pageNumber}-${foto.id}`}
-                      className="print-photo-card print-break-avoid w-full min-h-[80px] p-1 border border-[#003366]/60 bg-white rounded-xs flex items-center justify-center"
+                      className="print-photo-card print-break-avoid break-inside-avoid w-full flex items-start justify-start bg-transparent"
                     >
                       {foto.url ? (
                         <SafePrintImage
                           src={foto.url}
                           alt={foto.name || `Foto ${globalIndex}`}
-                          className={`w-auto h-auto max-w-full ${photoGrid.imgMaxHeightClass} object-contain mx-auto shrink-0 block`}
+                          className={`w-auto h-auto max-w-full ${photoGrid.imgMaxHeightClass} object-contain block`}
                           forPdfCapture={forPdfCapture}
                           fallbackLabel="Foto no disponible"
                           onSettled={onImageSettled}
                         />
                       ) : hydratingAttachments ? (
-                        <div className="flex flex-col items-center justify-center gap-0.5 text-[#0066B3] py-4">
+                        <div className="flex items-center gap-1 text-[#0066B3] py-2">
                           <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span className="text-[6.5px] font-semibold leading-normal">Cargando...</span>
+                          <span className="text-[7px] font-semibold leading-normal">Cargando...</span>
                         </div>
-                      ) : (
-                        <div className="w-full flex flex-col items-center justify-center gap-0.5 bg-slate-100 text-slate-500 p-2 text-center">
-                          <ImageOff className="w-3.5 h-3.5 text-slate-400" />
-                          <span className="text-[6.5px] font-semibold leading-normal">
-                            Sin imagen
-                          </span>
-                        </div>
-                      )}
+                      ) : null}
                     </div>
                   ))}
                 </div>
@@ -723,7 +655,7 @@ export function ActaPrintPages({
             )}
 
             {/* 7. BLOQUE DE 3 FIRMAS EN LA PARTE INFERIOR */}
-            <div className="mt-2 shrink-0 border border-[#003366]/35 print-break-avoid">
+            <div className="mt-2 shrink-0 border border-[#003366]/35 print-signatures-block print-break-avoid break-inside-avoid">
               <div className="grid grid-cols-3">
                 <PrintSignatureColumn
                   title="ALMACEN SEPCON"

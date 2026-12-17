@@ -49,7 +49,7 @@ import {
   saveActaAttachmentToFirestore,
   triggerAttachmentDownload,
 } from '../lib/attachmentHelpers';
-import { exportActaPagesToPdf, waitForNextPaint } from '../lib/pdfExport';
+import { waitForImagesInContainer, waitForNextPaint } from '../lib/pdfExport';
 import { PluspetrolLogo, SepconLogo } from './CorporateLogos';
 import { SignatureBlock } from './SignaturePad';
 import { BulkImportModal } from './BulkImportModal';
@@ -125,7 +125,7 @@ export function ActaDocument({
   const logoInputRef = useRef<HTMLInputElement | null>(null);
   const pluspetrolLogoInputRef = useRef<HTMLInputElement | null>(null);
 
-  const pdfCaptureRef = useRef<HTMLDivElement | null>(null);
+  const nativePrintRootRef = useRef<HTMLDivElement | null>(null);
 
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
   const [uploadingPdfs, setUploadingPdfs] = useState(false);
@@ -135,7 +135,7 @@ export function ActaDocument({
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [showPdfPreviewModal, setShowPdfPreviewModal] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
-  const [pdfCaptureActa, setPdfCaptureActa] = useState<ActaDevolucion | null>(null);
+  const [printActa, setPrintActa] = useState<ActaDevolucion | null>(null);
   const [linkTitle, setLinkTitle] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
 
@@ -467,49 +467,40 @@ export function ActaDocument({
   const handleDirectDownloadPdf = async () => {
     if (exportingPdf) return;
     setExportingPdf(true);
+    const previousTitle = document.title;
     try {
       const hydrated = await hydrateActaAttachments(acta);
-      setPdfCaptureActa(hydrated);
-
+      setPrintActa(hydrated);
       await waitForNextPaint(3);
 
-      if (!pdfCaptureRef.current) {
-        throw new Error('No se pudo preparar la captura del documento PDF.');
+      if (nativePrintRootRef.current) {
+        await waitForImagesInContainer(nativePrintRootRef.current, 10000);
       }
+      await waitForNextPaint(1);
 
-      const result = await exportActaPagesToPdf(
-        pdfCaptureRef.current,
-        hydrated.numero_registro,
-        hydrated.pdfs
-      );
+      const cleanReg =
+        (hydrated.numero_registro || 'SIN_REGISTRO').trim().replace(/[^a-zA-Z0-9_-]/g, '_') ||
+        'SIN_REGISTRO';
+      document.title = `Acta_${cleanReg}`;
 
-      if (result.mergedPdfs > 0) {
-        onNotify(
-          'success',
-          `PDF completo descargado: ${result.fileName} (Acta + ${result.mergedPdfs} documento(s) PDF, ${result.mergedPages} pág. adjunta(s)).`
-        );
-      } else {
-        onNotify('success', `PDF generado y descargado: ${result.fileName}`);
-      }
+      const cleanupTitle = () => {
+        document.title = previousTitle;
+        setPrintActa(null);
+        window.removeEventListener('afterprint', cleanupTitle);
+      };
+      window.addEventListener('afterprint', cleanupTitle, { once: true });
 
-      if (result.imageStats.failed > 0) {
-        onNotify(
-          'info',
-          `Aviso: ${result.imageStats.failed} imagen(es) no pudieron cargarse por completo y se mostraron con marcador de respaldo.`
-        );
-      }
+      window.print();
 
-      if (result.skippedPdfs.length > 0) {
-        onNotify(
-          'info',
-          `No se pudieron fusionar algunos PDFs protegidos: ${result.skippedPdfs.join(', ')}`
-        );
-      }
+      window.setTimeout(() => {
+        cleanupTitle();
+      }, 3000);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'No se pudo generar el archivo PDF.';
+      document.title = previousTitle;
+      setPrintActa(null);
+      const msg = err instanceof Error ? err.message : 'No se pudo preparar la impresión del PDF.';
       onNotify('error', msg);
     } finally {
-      setPdfCaptureActa(null);
       setExportingPdf(false);
     }
   };
@@ -627,7 +618,7 @@ export function ActaDocument({
             ) : (
               <Download className="w-3.5 h-3.5 text-[#0066B3]" />
             )}
-            {exportingPdf ? 'Generando PDF...' : 'Imprimir / Guardar PDF'}
+            {exportingPdf ? 'Preparando PDF...' : 'Descargar PDF / Imprimir'}
           </button>
 
           {!readOnly && isEditing && onCancelEdit && (
@@ -1371,11 +1362,11 @@ export function ActaDocument({
               </div>
 
               {acta.fotos.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 items-start">
                   {acta.fotos.map((foto) => (
                     <div
                       key={foto.id}
-                      className="group relative border-2 border-[#003366]/70 bg-white p-1 aspect-[16/10] flex items-center justify-center overflow-hidden"
+                      className="group relative flex items-start justify-start bg-transparent"
                     >
                       {foto.url ? (
                         <img
@@ -1383,32 +1374,32 @@ export function ActaDocument({
                           alt={foto.name}
                           crossOrigin={foto.url.startsWith('http') ? 'anonymous' : undefined}
                           referrerPolicy="no-referrer"
-                          className="w-full h-full object-cover"
+                          className="w-auto h-auto max-w-full max-h-[180px] object-contain block"
                         />
                       ) : (
-                        <div className="w-full h-full flex items-center justify-center bg-slate-100 text-[10px] text-slate-500">
+                        <div className="text-[10px] text-slate-500 py-2">
                           Cargando imagen...
                         </div>
                       )}
-                      <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/35 transition-colors flex items-center justify-center gap-2 opacity-0 group-hover:opacity-100">
+                      <div className="absolute top-1.5 right-1.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                         {foto.url && (
                           <button
                             type="button"
                             onClick={() => setPreviewPhoto(foto)}
-                            className="p-1.5 rounded-full bg-white text-[#003366] shadow hover:bg-[#EBF3FA] cursor-pointer"
+                            className="p-1.5 rounded-full bg-white/95 text-[#003366] shadow hover:bg-[#EBF3FA] cursor-pointer"
                             title="Ampliar fotografía"
                           >
-                            <ZoomIn className="w-4 h-4" />
+                            <ZoomIn className="w-3.5 h-3.5" />
                           </button>
                         )}
                         {!readOnly && (
                           <button
                             type="button"
                             onClick={() => handleRemovePhoto(foto)}
-                            className="p-1.5 rounded-full bg-white text-red-700 shadow hover:bg-red-50 cursor-pointer"
+                            className="p-1.5 rounded-full bg-white/95 text-red-700 shadow hover:bg-red-50 cursor-pointer"
                             title="Eliminar fotografía"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </div>
@@ -1683,30 +1674,15 @@ export function ActaDocument({
           </div>
         </div>
 
-      {/* HOJAS PAGINADAS PARA IMPRESIÓN NATIVA SI SE ABRE EN PESTAÑA INDEPENDIENTE */}
-      <ActaPrintPages
-        acta={acta}
-        customLogoUrl={customLogoUrl}
-        customPluspetrolLogoUrl={customPluspetrolLogoUrl}
-        showOnScreen={false}
-      />
-
-      {/* CONTENEDOR OFF-SCREEN DEDICADO PARA CAPTURA PDF LIMPIA EN FORMATO A4 (SIN BOTONES DE EDICIÓN) */}
-      {pdfCaptureActa && (
-        <div
-          ref={pdfCaptureRef}
-          aria-hidden="true"
-          className="no-print fixed -left-[12000px] top-0 w-[1120px] bg-white pointer-events-none"
-        >
-          <ActaPrintPages
-            acta={pdfCaptureActa}
-            customLogoUrl={customLogoUrl}
-            customPluspetrolLogoUrl={customPluspetrolLogoUrl}
-            showOnScreen
-            forPdfCapture
-          />
-        </div>
-      )}
+      {/* HOJAS PAGINADAS PARA IMPRESIÓN NATIVA / GUARDAR COMO PDF */}
+      <div ref={nativePrintRootRef}>
+        <ActaPrintPages
+          acta={printActa || acta}
+          customLogoUrl={customLogoUrl}
+          customPluspetrolLogoUrl={customPluspetrolLogoUrl}
+          showOnScreen={false}
+        />
+      </div>
 
       {/* MODAL DE VISTA PREVIA PDF */}
       {showPdfPreviewModal && (

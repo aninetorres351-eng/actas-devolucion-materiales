@@ -56,8 +56,10 @@
   }
 
   .print-break-avoid,
-  .print-photo-block,
-  .print-photo-card {
+  .print-signatures-block,
+  .print-photo-card,
+  .print-photo-card img,
+  tr {
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
@@ -65,17 +67,40 @@
   .print-page {
     display: flex !important;
     flex-direction: column !important;
-    min-height: 186mm !important;
+    min-height: 185mm !important;
     box-sizing: border-box !important;
+    overflow: visible !important;
     break-after: page;
     page-break-after: always;
-    break-inside: avoid;
-    page-break-inside: avoid;
   }
 
   .print-page:last-child {
     break-after: auto;
     page-break-after: auto;
+  }
+
+  table,
+  thead,
+  tbody,
+  tr,
+  td,
+  th {
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .print-photo-card {
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+  }
+
+  .print-photo-card img {
+    width: auto !important;
+    height: auto !important;
+    max-width: 100% !important;
+    object-fit: contain !important;
   }
 
   input,

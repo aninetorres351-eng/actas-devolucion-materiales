@@ -18,7 +18,6 @@ import {
   triggerAttachmentDownload,
 } from '../lib/attachmentHelpers';
 import {
-  exportActaPagesToPdf,
   waitForImagesInContainer,
   waitForNextPaint,
 } from '../lib/pdfExport';
@@ -462,88 +461,24 @@ export function ActaPdfPreviewModal({
     }
   };
 
-  const handleDownloadMergedPdf = async () => {
-    if (exportingPdf || preparingPrint) return;
-    setExportingPdf(true);
-    setExportStage('Verificando adjuntos...');
-    try {
-      const hydrated = await ensureFullyHydrated();
-
-      if ((hydrated.pdfs || []).length > 0 && pendingPdfCount > 0) {
-        setExportStage('Cargando respaldos PDF...');
-        await waitForBackupPdfsSettled(hydrated.pdfs || [], 12000);
-      }
-
-      setExportStage('Cargando imágenes...');
-      await waitForNextPaint(3);
-
-      if (!previewPagesRef.current) {
-        throw new Error('No se encontró el contenedor de vista previa para exportar.');
-      }
-
-      await waitForImagesInContainer(previewPagesRef.current, 10000);
-      await waitForNextPaint(1);
-
-      setExportStage('Generando archivo PDF...');
-      const result = await exportActaPagesToPdf(
-        previewPagesRef.current,
-        hydrated.numero_registro,
-        hydrated.pdfs || []
-      );
-
-      if (result.mergedPdfs > 0) {
-        onNotify(
-          'success',
-          `PDF completo descargado: ${result.fileName} (Acta + ${result.mergedPdfs} documento(s) PDF, ${result.mergedPages} pág. adjunta(s)).`
-        );
-      } else {
-        onNotify('success', `PDF generado y descargado: ${result.fileName}`);
-      }
-
-      if (result.imageStats.failed > 0) {
-        onNotify(
-          'info',
-          `Aviso: ${result.imageStats.failed} imagen(es) no pudieron cargarse por completo y se mostraron con marcador de respaldo.`
-        );
-      }
-
-      if (result.skippedPdfs.length > 0) {
-        onNotify(
-          'info',
-          `No se pudieron fusionar algunos PDFs protegidos o vacíos: ${result.skippedPdfs.join(', ')}`
-        );
-      }
-    } catch (err: unknown) {
-      onNotify('error', err instanceof Error ? err.message : 'No se pudo generar el PDF.');
-    } finally {
-      if (mountedRef.current) {
-        setExportingPdf(false);
-        setExportStage('Generando PDF...');
-      }
-    }
-  };
-
-  const handleBrowserPrint = async () => {
+  const triggerNativePrint = async () => {
     if (preparingPrint || exportingPdf) return;
-    const isStandaloneTab = typeof window !== 'undefined' && window.self === window.top;
-    if (!isStandaloneTab) {
-      onNotify(
-        'info',
-        'La impresión desde el navegador solo está disponible si abres la app en una pestaña independiente. Usa "Descargar PDF Ahora" para descargar tu PDF al instante.'
-      );
-      return;
-    }
-
     setPreparingPrint(true);
+    setExportingPdf(true);
+    setExportStage('Preparando impresión PDF...');
+
+    const previousTitle = document.title;
     try {
       const hydrated = await ensureFullyHydrated();
 
       // Esperar a que terminen de renderizarse todas las páginas de PDFs adjuntos
       if ((hydrated.pdfs || []).length > 0) {
+        setExportStage('Cargando respaldos PDF...');
         await waitForBackupPdfsSettled(hydrated.pdfs || [], 15000);
       }
 
       // Esperar a que todas las imágenes (acta + fotos + páginas de PDF) estén decodificadas
+      setExportStage('Cargando imágenes...');
       await waitForNextPaint(3);
       if (previewPagesRef.current) {
         await waitForImagesInContainer(previewPagesRef.current, 10000);
@@ -555,9 +490,15 @@ export function ActaPdfPreviewModal({
 
       if (!mountedRef.current) return;
 
+      const cleanReg =
+        (hydrated.numero_registro || 'SIN_REGISTRO').trim().replace(/[^a-zA-Z0-9_-]/g, '_') ||
+        'SIN_REGISTRO';
+      document.title = `Acta_${cleanReg}`;
       document.body.classList.add('printing-preview-modal');
+
       const cleanupPrint = () => {
         document.body.classList.remove('printing-preview-modal');
+        document.title = previousTitle;
         window.removeEventListener('afterprint', cleanupPrint);
       };
       window.addEventListener('afterprint', cleanupPrint, { once: true });
@@ -566,17 +507,23 @@ export function ActaPdfPreviewModal({
 
       // Respaldo por si el navegador no dispara `afterprint` tras cancelar
       window.setTimeout(() => {
-        document.body.classList.remove('printing-preview-modal');
-      }, 1500);
+        cleanupPrint();
+      }, 3000);
     } catch (err: unknown) {
       document.body.classList.remove('printing-preview-modal');
+      document.title = previousTitle;
       onNotify('error', err instanceof Error ? err.message : 'No se pudo preparar la impresión.');
     } finally {
       if (mountedRef.current) {
         setPreparingPrint(false);
+        setExportingPdf(false);
+        setExportStage('Preparando PDF...');
       }
     }
   };
+
+  const handleDownloadMergedPdf = triggerNativePrint;
+  const handleBrowserPrint = triggerNativePrint;
 
   // Páginas renderizadas de PDFs de respaldo para incluirlas al imprimir con window.print()
   const printablePdfPages = useMemo(() => {
