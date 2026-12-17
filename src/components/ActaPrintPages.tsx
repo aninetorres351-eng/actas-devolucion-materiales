@@ -654,9 +654,8 @@ export function ActaPrintPages({
             {/* 8. PIE DE PÁGINA */}
             <div className="mt-1 shrink-0 flex items-center justify-between text-[8.5px] leading-snug text-[#002244]/80">
               <span>
-                {isLastPage && pdfs.length > 0
-                  ? `Respaldos PDF adjuntos (${pdfs.length}): ${pdfs.map((p) => p.name).join(', ')}`
-                  : ''}
+               <span></span>
+ 
               </span>
               <span className="ml-auto font-bold tabular-nums">{pageLabel}</span>
             </div>
