@@ -61,15 +61,16 @@ interface SignaturePadProps {
 const CUSTOM_SIGNER_OPTION = '__CUSTOM_SIGNER__';
 
 const TOPAZ_SIGN_CONFIG = {
-  imageFormat: 1,
-  imageX: 400,
-  imageY: 150,
-  imageTransparency: true,
-  imageScaling: false,
-  maxUpScalePercent: 0.0,
-  rawDataFormat: 'ENC',
-  minSigPoints: 25,
+  ImageFormat: 1,
+  ImageX: 400,
+  ImageY: 150,
+  ImageTransparency: true,
+  ImageScaling: false,
+  MaxUpScalePercent: 0.0,
+  RawDataFormat: 'ENC',
+  MinSigPoints: 25,
 };
+
 
 const TOPAZ_TIMEOUT_MS = 60000;
 const TOPAZ_NOT_DETECTED_MESSAGE =
@@ -79,6 +80,104 @@ interface TopazSignResponsePayload {
   isSigned?: boolean;
   imgData?: string;
 }
+function renderTopazSigStringToDataUrl(sigHex: string): string {
+  try {
+    const clean = sigHex.replace(/[^0-9A-Fa-f]/g, '');
+    if (clean.length < 16) return '';
+
+    const bytes = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < clean.length; i += 2) {
+      bytes[i / 2] = parseInt(clean.substring(i, i + 2), 16);
+    }
+
+    const strokes: Array<Array<{ x: number; y: number }>> = [];
+    let pos = 0;
+
+    if (bytes[0] === 0x02) {
+      while (pos + 6 <= bytes.length) {
+        if (bytes[pos] !== 0x02 || bytes[pos + 1] !== 0x00) break;
+        const count = bytes[pos + 2] | (bytes[pos + 3] << 8);
+        let x = bytes[pos + 4] | (bytes[pos + 5] << 8);
+        let y = bytes[pos + 6] | (bytes[pos + 7] << 8);
+        pos += 8;
+
+        if (count === 0 || count > 10000 || pos + (count - 1) * 2 > bytes.length) break;
+
+        const pts: Array<{ x: number; y: number }> = [{ x, y }];
+        for (let i = 1; i < count; i++) {
+          const dx = (bytes[pos] << 24) >> 24;
+          const dy = (bytes[pos + 1] << 24) >> 24;
+          pos += 2;
+          x += dx;
+          y += dy;
+          pts.push({ x, y });
+        }
+        strokes.push(pts);
+      }
+    } else if (bytes[0] === 0x01 && bytes.length > 10) {
+      pos = 8;
+      while (pos + 4 <= bytes.length) {
+        const count = bytes[pos] | (bytes[pos + 1] << 8);
+        pos += 2;
+        if (count === 0 || count > 5000 || pos + count * 4 > bytes.length) break;
+        const pts: Array<{ x: number; y: number }> = [];
+        for (let i = 0; i < count; i++) {
+          const x = bytes[pos] | (bytes[pos + 1] << 8);
+          const y = bytes[pos + 2] | (bytes[pos + 3] << 8);
+          pos += 4;
+          pts.push({ x, y });
+        }
+        if (pts.length > 0) strokes.push(pts);
+      }
+    }
+
+    if (strokes.length === 0) return '';
+
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const s of strokes) {
+      for (const p of s) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+
+    const w = Math.max(1, maxX - minX);
+    const h = Math.max(1, maxY - minY);
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 150;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return '';
+
+    const pad = 14;
+    const scale = Math.min((canvas.width - pad * 2) / w, (canvas.height - pad * 2) / h);
+    const offsetX = (canvas.width - w * scale) / 2;
+    const offsetY = (canvas.height - h * scale) / 2;
+
+    ctx.strokeStyle = '#111827';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (const s of strokes) {
+      ctx.beginPath();
+      s.forEach((p, idx) => {
+        const cx = offsetX + (p.x - minX) * scale;
+        const cy = offsetY + (p.y - minY) * scale;
+        if (idx === 0) ctx.moveTo(cx, cy);
+        else ctx.lineTo(cx, cy);
+      });
+      ctx.stroke();
+    }
+
+    return canvas.toDataURL('image/png');
+  } catch {
+    return '';
+  }
+}
+
 
 function extractTopazPayload(raw: unknown): TopazSignResponsePayload | null {
   if (!raw) return null;
@@ -111,6 +210,12 @@ function extractTopazPayload(raw: unknown): TopazSignResponsePayload | null {
       isSigned: rec.isSigned !== undefined ? Boolean(rec.isSigned) : true,
       imgData: directImg,
     };
+  }
+  if (typeof rec.sigString === 'string' && rec.sigString.trim().length > 20) {
+    const rendered = renderTopazSigStringToDataUrl(rec.sigString.trim());
+    if (rendered) {
+      return { isSigned: true, imgData: rendered };
+    }
   }
 
   for (const [key, val] of Object.entries(rec)) {
