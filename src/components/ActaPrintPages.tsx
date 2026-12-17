@@ -8,7 +8,6 @@ interface ActaPrintPagesProps {
   customLogoUrl?: string | null;
   customPluspetrolLogoUrl?: string | null;
   showOnScreen?: boolean;
-  forPdfCapture?: boolean;
   hydratingAttachments?: boolean;
   onImageSettled?: () => void;
 }
@@ -124,42 +123,26 @@ interface CompactPhotoGridConfig {
 }
 
 function getCompactPhotoGridConfig(photoCount: number): CompactPhotoGridConfig {
-  if (photoCount <= 0) {
-    return {
-      colsClass: 'grid-cols-3',
-      imgMaxHeightClass: 'max-h-[175px]',
-      gapClass: 'gap-3',
-      cellPaddingClass: 'py-1.5 pb-2',
-    };
-  }
   if (photoCount <= 3) {
     return {
       colsClass: 'grid-cols-3',
-      imgMaxHeightClass: 'max-h-[165px]',
+      imgMaxHeightClass: 'max-h-[180px]',
       gapClass: 'gap-3',
       cellPaddingClass: 'py-1 pb-1.5',
     };
   }
-  if (photoCount <= 4) {
+  if (photoCount <= 6) {
     return {
-      colsClass: 'grid-cols-4',
-      imgMaxHeightClass: 'max-h-[150px]',
-      gapClass: 'gap-2.5',
-      cellPaddingClass: 'py-1 pb-1.5',
-    };
-  }
-  if (photoCount <= 8) {
-    return {
-      colsClass: 'grid-cols-4',
-      imgMaxHeightClass: 'max-h-[135px]',
-      gapClass: 'gap-2.5',
+      colsClass: 'grid-cols-3',
+      imgMaxHeightClass: 'max-h-[155px]',
+      gapClass: 'gap-3',
       cellPaddingClass: 'py-1 pb-1.5',
     };
   }
   return {
-    colsClass: 'grid-cols-4',
-    imgMaxHeightClass: 'max-h-[115px]',
-    gapClass: 'gap-2',
+    colsClass: 'grid-cols-3',
+    imgMaxHeightClass: 'max-h-[130px]',
+    gapClass: 'gap-2.5',
     cellPaddingClass: 'py-0.5 pb-1',
   };
 }
@@ -168,7 +151,6 @@ interface SafePrintImageProps {
   src: string;
   alt: string;
   className: string;
-  forPdfCapture?: boolean;
   fallbackLabel?: string;
   compactFallback?: boolean;
   onSettled?: () => void;
@@ -178,7 +160,6 @@ function SafePrintImage({
   src,
   alt,
   className,
-  forPdfCapture = false,
   fallbackLabel,
   compactFallback = false,
   onSettled,
@@ -227,7 +208,7 @@ function SafePrintImage({
       }}
       onError={() => {
         // Si una URL externa no envía cabeceras CORS en pantalla, reintentar sin crossOrigin
-        if (isRemoteHttp && useCors && !forPdfCapture) {
+        if (isRemoteHttp && useCors) {
           setUseCors(false);
           return;
         }
@@ -241,12 +222,10 @@ function SafePrintImage({
 function PrintSignatureColumn({
   title,
   sig,
-  forPdfCapture,
   onImageSettled,
 }: {
   title: string;
   sig: SignatureData;
-  forPdfCapture?: boolean;
   onImageSettled?: () => void;
 }) {
   return (
@@ -270,7 +249,6 @@ function PrintSignatureColumn({
                 src={sig.firmaImagen}
                 alt={`Firma ${title}`}
                 className="w-auto h-auto max-h-10 max-w-full object-contain mx-auto block"
-                forPdfCapture={forPdfCapture}
                 compactFallback
                 fallbackLabel="Firma no disponible"
                 onSettled={onImageSettled}
@@ -308,7 +286,6 @@ export function ActaPrintPages({
   customLogoUrl,
   customPluspetrolLogoUrl,
   showOnScreen = false,
-  forPdfCapture = false,
   hydratingAttachments = false,
   onImageSettled,
 }: ActaPrintPagesProps) {
@@ -331,11 +308,9 @@ export function ActaPrintPages({
           <section
             key={page.pageNumber}
             className={`print-page bg-white text-[#002244] flex flex-col ${
-              forPdfCapture
-                ? 'p-4 w-[1120px] min-h-[750px]'
-                : showOnScreen
-                  ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 min-w-[1060px] max-w-[1340px] min-h-[735px] mx-auto w-full'
-                  : 'w-full min-h-[186mm]'
+              showOnScreen
+                ? 'border border-[#003366]/25 shadow-sm rounded-md p-4 min-w-[1060px] max-w-[1340px] min-h-[735px] mx-auto w-full'
+                : 'w-full min-h-[184mm]'
             }`}
           >
             {/* 1. ENCABEZADO SUPERIOR */}
@@ -346,7 +321,6 @@ export function ActaPrintPages({
                     src={customLogoUrl}
                     alt="Logo principal"
                     className="w-auto h-auto max-h-8 max-w-[132px] object-contain shrink-0 block"
-                    forPdfCapture={forPdfCapture}
                     compactFallback
                     fallbackLabel="Logo"
                     onSettled={onImageSettled}
@@ -359,7 +333,6 @@ export function ActaPrintPages({
                     src={customPluspetrolLogoUrl}
                     alt="Pluspetrol"
                     className="w-auto h-auto max-h-8 max-w-[140px] object-contain shrink-0 block"
-                    forPdfCapture={forPdfCapture}
                     compactFallback
                     fallbackLabel="Pluspetrol"
                     onSettled={onImageSettled}
@@ -627,18 +600,17 @@ export function ActaPrintPages({
                     {totalPhotosBadge}
                   </span>
                 </div>
-                <div className={`grid ${photoGrid.colsClass} ${photoGrid.gapClass} items-start justify-items-start`}>
+                <div className={`print-photo-grid grid ${photoGrid.colsClass} ${photoGrid.gapClass} items-start justify-items-start`}>
                   {pagePhotos.map(({ foto, globalIndex }) => (
                     <div
                       key={`${page.pageNumber}-${foto.id}`}
-                      className="print-photo-card print-break-avoid break-inside-avoid w-full flex items-start justify-start bg-transparent"
+                      className="print-photo-card print-break-avoid break-inside-avoid w-full block bg-transparent border-0 p-0"
                     >
                       {foto.url ? (
                         <SafePrintImage
                           src={foto.url}
                           alt={foto.name || `Foto ${globalIndex}`}
-                          className={`w-auto h-auto max-w-full ${photoGrid.imgMaxHeightClass} object-contain block`}
-                          forPdfCapture={forPdfCapture}
+                          className={`block w-auto h-auto max-w-full ${photoGrid.imgMaxHeightClass} object-contain`}
                           fallbackLabel="Foto no disponible"
                           onSettled={onImageSettled}
                         />
@@ -660,19 +632,16 @@ export function ActaPrintPages({
                 <PrintSignatureColumn
                   title="ALMACEN SEPCON"
                   sig={acta.firmas.almacen}
-                  forPdfCapture={forPdfCapture}
                   onImageSettled={onImageSettled}
                 />
                 <PrintSignatureColumn
                   title="QA/QC"
                   sig={acta.firmas.qaqc}
-                  forPdfCapture={forPdfCapture}
                   onImageSettled={onImageSettled}
                 />
                 <PrintSignatureColumn
                   title="LOGISTICA PPC"
                   sig={acta.firmas.logistica}
-                  forPdfCapture={forPdfCapture}
                   onImageSettled={onImageSettled}
                 />
               </div>

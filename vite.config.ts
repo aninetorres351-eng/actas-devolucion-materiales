@@ -23,7 +23,7 @@ export default defineConfig(() => {
           'icon-maskable-512x512.png',
         ],
         workbox: {
-          cacheId: 'actas-adb-pwa-v5',
+          cacheId: 'actas-adb-pwa-v6',
           cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
@@ -63,8 +63,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like

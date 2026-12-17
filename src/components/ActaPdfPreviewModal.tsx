@@ -471,13 +471,11 @@ export function ActaPdfPreviewModal({
     try {
       const hydrated = await ensureFullyHydrated();
 
-      // Esperar a que terminen de renderizarse todas las páginas de PDFs adjuntos
       if ((hydrated.pdfs || []).length > 0) {
         setExportStage('Cargando respaldos PDF...');
         await waitForBackupPdfsSettled(hydrated.pdfs || [], 15000);
       }
 
-      // Esperar a que todas las imágenes (acta + fotos + páginas de PDF) estén decodificadas
       setExportStage('Cargando imágenes...');
       await waitForNextPaint(3);
       if (previewPagesRef.current) {
@@ -490,10 +488,8 @@ export function ActaPdfPreviewModal({
 
       if (!mountedRef.current) return;
 
-      const cleanReg =
-        (hydrated.numero_registro || 'SIN_REGISTRO').trim().replace(/[^a-zA-Z0-9_-]/g, '_') ||
-        'SIN_REGISTRO';
-      document.title = `Acta_${cleanReg}`;
+      const cleanReg = (hydrated.numero_registro || '').trim();
+      document.title = cleanReg ? `${cleanReg} - Acta de Devolución` : 'Acta de Devolución';
       document.body.classList.add('printing-preview-modal');
 
       const cleanupPrint = () => {
@@ -504,11 +500,6 @@ export function ActaPdfPreviewModal({
       window.addEventListener('afterprint', cleanupPrint, { once: true });
 
       window.print();
-
-      // Respaldo por si el navegador no dispara `afterprint` tras cancelar
-      window.setTimeout(() => {
-        cleanupPrint();
-      }, 3000);
     } catch (err: unknown) {
       document.body.classList.remove('printing-preview-modal');
       document.title = previousTitle;

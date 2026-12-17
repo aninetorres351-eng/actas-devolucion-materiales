@@ -67,7 +67,8 @@
   .print-page {
     display: flex !important;
     flex-direction: column !important;
-    min-height: 185mm !important;
+    min-height: 184mm !important;
+    height: auto !important;
     box-sizing: border-box !important;
     overflow: visible !important;
     break-after: page;
@@ -89,18 +90,39 @@
     height: auto !important;
   }
 
+  .print-signatures-block,
+  .print-signatures-block * {
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  .print-photo-grid {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+    align-items: start !important;
+    justify-items: start !important;
+  }
+
   .print-photo-card {
     border: none !important;
     background: transparent !important;
     box-shadow: none !important;
     padding: 0 !important;
+    margin: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
   }
 
   .print-photo-card img {
+    display: block !important;
     width: auto !important;
     height: auto !important;
     max-width: 100% !important;
+    max-height: 52mm !important;
     object-fit: contain !important;
+    border: none !important;
+    background: transparent !important;
   }
 
   input,
@@ -114,7 +136,7 @@
   }
 
   textarea {
-    overflow: hidden !important;
+    overflow: visible !important;
   }
 
   body.printing-preview-modal #root {

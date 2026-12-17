@@ -466,8 +466,22 @@ export function ActaDocument({
 
   const handleDirectDownloadPdf = async () => {
     if (exportingPdf) return;
-    setExportingPdf(true);
     const previousTitle = document.title;
+    const hasMissingPhotos = (acta.fotos || []).some((f) => !f.url);
+
+    if (!hasMissingPhotos) {
+      const cleanReg = (acta.numero_registro || '').trim();
+      document.title = cleanReg ? `${cleanReg} - Acta de Devolución` : 'Acta de Devolución';
+      const cleanupTitle = () => {
+        document.title = previousTitle;
+        window.removeEventListener('afterprint', cleanupTitle);
+      };
+      window.addEventListener('afterprint', cleanupTitle, { once: true });
+      window.print();
+      return;
+    }
+
+    setExportingPdf(true);
     try {
       const hydrated = await hydrateActaAttachments(acta);
       setPrintActa(hydrated);
@@ -478,10 +492,8 @@ export function ActaDocument({
       }
       await waitForNextPaint(1);
 
-      const cleanReg =
-        (hydrated.numero_registro || 'SIN_REGISTRO').trim().replace(/[^a-zA-Z0-9_-]/g, '_') ||
-        'SIN_REGISTRO';
-      document.title = `Acta_${cleanReg}`;
+      const cleanReg = (hydrated.numero_registro || '').trim();
+      document.title = cleanReg ? `${cleanReg} - Acta de Devolución` : 'Acta de Devolución';
 
       const cleanupTitle = () => {
         document.title = previousTitle;
@@ -491,10 +503,6 @@ export function ActaDocument({
       window.addEventListener('afterprint', cleanupTitle, { once: true });
 
       window.print();
-
-      window.setTimeout(() => {
-        cleanupTitle();
-      }, 3000);
     } catch (err: unknown) {
       document.title = previousTitle;
       setPrintActa(null);
@@ -1362,11 +1370,11 @@ export function ActaDocument({
               </div>
 
               {acta.fotos.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3 items-start">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
                   {acta.fotos.map((foto) => (
                     <div
                       key={foto.id}
-                      className="group relative flex items-start justify-start bg-transparent"
+                      className="group relative block bg-transparent border-0 p-0"
                     >
                       {foto.url ? (
                         <img
@@ -1374,7 +1382,7 @@ export function ActaDocument({
                           alt={foto.name}
                           crossOrigin={foto.url.startsWith('http') ? 'anonymous' : undefined}
                           referrerPolicy="no-referrer"
-                          className="w-auto h-auto max-w-full max-h-[180px] object-contain block"
+                          className="block w-auto h-auto max-w-full max-h-[200px] object-contain"
                         />
                       ) : (
                         <div className="text-[10px] text-slate-500 py-2">
