@@ -125,7 +125,7 @@ function isLikelyBase64Image(val: string): boolean {
 
 function toPngDataUrl(raw: string): string {
   const trimmed = raw.trim();
-  if (/^data:image\//i.test(trimmed)) return trimmed;
+  if (/^data:image/i.test(trimmed)) return trimmed;
   const cleaned = trimmed
     .replace(/^data:[^;]+;base64,/i, '')
     .replace(/\s+/g, '');
@@ -349,13 +349,34 @@ function extractTopazPayload(raw: unknown): TopazSignResponsePayload | null {
   return null;
 }
 
-function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null {
-  const fromDetail = extractTopazPayload((event as CustomEvent<unknown>).detail);
-  if (fromDetail?.imgData || fromDetail?.imageData || fromDetail?.rawData) {
-    return fromDetail;
+interface ParsedTopazEvent {
+  rawResponse: unknown;
+  payload: TopazSignResponsePayload | null;
+}
+
+function tryParseJsonString(raw: unknown): unknown {
+  if (typeof raw !== 'string') return raw;
+  const trimmed = raw.trim();
+  if (!trimmed) return raw;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return trimmed;
+  }
+}
+
+function parseTopazResponseEvent(event: Event): ParsedTopazEvent {
+  const detailRaw = (event as CustomEvent<unknown>).detail;
+  const detailParsed = tryParseJsonString(detailRaw);
+  const fromDetail = extractTopazPayload(detailParsed);
+  if (fromDetail?.imageData || fromDetail?.rawData || fromDetail?.imgData) {
+    return { rawResponse: detailParsed, payload: fromDetail };
   }
 
-  let fallbackPayload: TopazSignResponsePayload | null = fromDetail;
+  let fallbackResult: ParsedTopazEvent = {
+    rawResponse: detailParsed ?? null,
+    payload: fromDetail,
+  };
 
   const candidateElements: (Element | null)[] = [
     event.target as Element | null,
@@ -370,30 +391,32 @@ function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null 
       for (let i = 0; i < el.attributes.length; i++) {
         const attr = el.attributes[i];
         if (!attr?.value || attr.name === 'messageattribute') continue;
-        const parsed = extractTopazPayload(attr.value);
+        const parsedRaw = tryParseJsonString(attr.value);
+        const parsed = extractTopazPayload(parsedRaw);
         if (!parsed) continue;
-        if (parsed.imgData || parsed.imageData || parsed.rawData) {
-          return parsed;
+        if (parsed.imageData || parsed.rawData || parsed.imgData) {
+          return { rawResponse: parsedRaw, payload: parsed };
         }
-        if (!fallbackPayload) {
-          fallbackPayload = parsed;
+        if (!fallbackResult.payload) {
+          fallbackResult = { rawResponse: parsedRaw, payload: parsed };
         }
       }
     }
     if (el.textContent && el.textContent.trim().length > 100) {
-      const fromText = extractTopazPayload(el.textContent);
+      const parsedRaw = tryParseJsonString(el.textContent);
+      const fromText = extractTopazPayload(parsedRaw);
       if (fromText) {
-        if (fromText.imgData || fromText.imageData || fromText.rawData) {
-          return fromText;
+        if (fromText.imageData || fromText.rawData || fromText.imgData) {
+          return { rawResponse: parsedRaw, payload: fromText };
         }
-        if (!fallbackPayload) {
-          fallbackPayload = fromText;
+        if (!fallbackResult.payload) {
+          fallbackResult = { rawResponse: parsedRaw, payload: fromText };
         }
       }
     }
   }
 
-  return fallbackPayload;
+  return fallbackResult;
 }
 
 
@@ -566,13 +589,35 @@ export function SignatureBlock({
 
     const handleSignResponse = (respEvent: Event) => {
       if (finished) return;
-      const payload = parseTopazResponseEvent(respEvent);
+      const { rawResponse, payload } = parseTopazResponseEvent(respEvent);
+      console.log('Respuesta Topaz:', rawResponse ?? payload);
+
+      const rawObj =
+        rawResponse && typeof rawResponse === 'object'
+          ? (rawResponse as Record<string, unknown>)
+          : null;
+      const directImageData =
+        (typeof payload?.imageData === 'string' && payload.imageData.trim()) ||
+        (typeof rawObj?.imageData === 'string' && rawObj.imageData.trim()) ||
+        '';
+      const directRawData =
+        (typeof payload?.rawData === 'string' && payload.rawData.trim()) ||
+        (typeof rawObj?.rawData === 'string' && rawObj.rawData.trim()) ||
+        '';
+      const directImgData =
+        (typeof payload?.imgData === 'string' && payload.imgData.trim()) ||
+        (typeof rawObj?.imgData === 'string' && rawObj.imgData.trim()) ||
+        '';
+
+      // Priorizar imageData; si rawData es imagen base64 usarla; si hay PNG renderizado en imgData evitar sobrescribirlo con ENC no-imagen
       const rawImgCandidate = (
-        payload?.imageData ||
-        payload?.imgData ||
-        payload?.rawData ||
+        directImageData ||
+        (directRawData && isLikelyBase64Image(directRawData) ? directRawData : '') ||
+        directImgData ||
+        directRawData ||
         ''
       ).trim();
+
       const errorMsg = (payload?.errorMsg || '').trim();
       const isExplicitFalse = payload?.isSigned === false;
       const signedOk = payload?.isSigned === true || (!isExplicitFalse && Boolean(rawImgCandidate));
