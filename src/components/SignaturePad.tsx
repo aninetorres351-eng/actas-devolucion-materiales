@@ -62,10 +62,12 @@ const CUSTOM_SIGNER_OPTION = '__CUSTOM_SIGNER__';
 
 const TOPAZ_SIGN_CONFIG = {
   ImageFormat: 1,
-  ImageX: 400,
-  ImageY: 150,
+  ImageX: 600,
+  ImageY: 200,
+  ImagePenWidth: 6,
   ImageTransparency: true,
-  ImageScaling: false,
+  ImageScaling: true,
+  JustifyMode: 5,
   MaxUpScalePercent: 0.0,
   RawDataFormat: 'ENC',
   MinSigPoints: 25,
@@ -207,8 +209,8 @@ function renderTopazSigStringToDataUrl(sigHex: string): string {
     const w = Math.max(1, maxX - minX);
     const h = Math.max(1, maxY - minY);
     const canvas = document.createElement('canvas');
-    canvas.width = 400;
-    canvas.height = 150;
+    canvas.width = 600;
+    canvas.height = 200;
     const ctx = canvas.getContext('2d');
     if (!ctx) return '';
 
@@ -862,7 +864,7 @@ dataEl.addEventListener('SignResponse', handleSignResponse, false);
                   alt={`Firma ${title}`}
                   crossOrigin={value.firmaImagen.startsWith('http') ? 'anonymous' : undefined}
                   referrerPolicy="no-referrer"
-                  className="max-h-12 max-w-full object-contain"
+                  className="w-full h-full object-contain p-1"
                 />
               ) : value.firmaTipo === 'text' && value.firmaTexto.trim() ? (
                 <span className="font-serif italic text-base font-semibold text-[#003366] px-2 truncate">

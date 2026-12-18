@@ -248,7 +248,7 @@ function PrintSignatureColumn({
               <SafePrintImage
                 src={sig.firmaImagen}
                 alt={`Firma ${title}`}
-                className="w-auto h-auto max-h-9 max-w-full object-contain mx-auto block"
+                className="w-full h-full max-h-9 object-contain p-0.5 mx-auto block"
                 compactFallback
                 fallbackLabel="Firma no disponible"
                 onSettled={onImageSettled}
