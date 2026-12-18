@@ -75,8 +75,33 @@ const TOPAZ_SIGN_CONFIG = {
 
 
 const TOPAZ_TIMEOUT_MS = 60000;
+const TOPAZ_DETECT_INTERVAL_MS = 500;
+const TOPAZ_DETECT_TIMEOUT_MS = 4000;
 const TOPAZ_NOT_DETECTED_MESSAGE =
   'No se detectó el pad Topaz o falta activar la extensión SigPlusExtLite en este navegador. Puedes firmar manualmente en el recuadro.';
+
+function isTopazExtensionDetected(): boolean {
+  if (typeof document === 'undefined') return false;
+  const htmlEl = document.documentElement;
+  if (htmlEl) {
+    if (
+      htmlEl.getAttribute('SigPlusExtLiteExtension-installed') !== null ||
+      htmlEl.getAttribute('sigplusextliteextension-installed') !== null
+    ) {
+      return true;
+    }
+    for (let i = 0; i < htmlEl.attributes.length; i++) {
+      const name = htmlEl.attributes[i]?.name?.toLowerCase() || '';
+      if (name.includes('sigplusextlite') || name.includes('topaz')) {
+        return true;
+      }
+    }
+  }
+  if (document.querySelector('SigPlusExtLite, [sigplusextliteextension-installed]')) {
+    return true;
+  }
+  return false;
+}
 
 interface TopazSignResponsePayload {
   isSigned?: boolean;
@@ -450,6 +475,8 @@ export function SignatureBlock({
   latestValueRef.current = value;
   const activeLookupTokenRef = useRef(0);
   const topazCleanupRef = useRef<(() => void) | null>(null);
+  const topazConfirmedRef = useRef(false);
+  const topazDetectCleanupRef = useRef<(() => void) | null>(null);
 
   const hasSignature = hasSignatureData(value);
 
@@ -457,8 +484,99 @@ export function SignatureBlock({
     return () => {
       topazCleanupRef.current?.();
       topazCleanupRef.current = null;
+      topazDetectCleanupRef.current?.();
+      topazDetectCleanupRef.current = null;
     };
   }, []);
+
+  // Verificación silenciosa de SigPlusExtLite cada 500 ms durante los primeros 4 s
+  useEffect(() => {
+    if (readOnly || !enableTopaz || topazConfirmedRef.current) return;
+
+    let stopped = false;
+    let intervalId: number | null = null;
+    let timeoutId: number | null = null;
+    let observer: MutationObserver | null = null;
+
+    const stopPolling = () => {
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+        intervalId = null;
+      }
+      if (timeoutId !== null) {
+        window.clearTimeout(timeoutId);
+        timeoutId = null;
+      }
+    };
+
+    const stopAll = () => {
+      stopped = true;
+      stopPolling();
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      if (topazDetectCleanupRef.current === stopAll) {
+        topazDetectCleanupRef.current = null;
+      }
+    };
+
+    const markDetected = () => {
+      if (stopped) return;
+      topazConfirmedRef.current = true;
+      setTopazNotice(null);
+      stopAll();
+    };
+
+    if (isTopazExtensionDetected()) {
+      markDetected();
+      return;
+    }
+
+    // Observar cambios en atributos del <html> por si la extensión se inicializa más tarde
+    if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      observer = new MutationObserver(() => {
+        if (isTopazExtensionDetected()) {
+          markDetected();
+        }
+      });
+      observer.observe(document.documentElement, {
+        attributes: true,
+        childList: false,
+        subtree: false,
+      });
+    }
+
+    const startedAt = Date.now();
+    intervalId = window.setInterval(() => {
+      if (stopped) return;
+      if (topazConfirmedRef.current || isTopazExtensionDetected()) {
+        markDetected();
+        return;
+      }
+      if (Date.now() - startedAt >= TOPAZ_DETECT_TIMEOUT_MS) {
+        stopPolling();
+        if (!topazConfirmedRef.current) {
+          setTopazNotice((prev) => prev || TOPAZ_NOT_DETECTED_MESSAGE);
+        }
+      }
+    }, TOPAZ_DETECT_INTERVAL_MS);
+
+    timeoutId = window.setTimeout(() => {
+      if (stopped) return;
+      stopPolling();
+      if (topazConfirmedRef.current || isTopazExtensionDetected()) {
+        markDetected();
+      } else {
+        setTopazNotice((prev) => prev || TOPAZ_NOT_DETECTED_MESSAGE);
+      }
+    }, TOPAZ_DETECT_TIMEOUT_MS);
+
+    topazDetectCleanupRef.current = stopAll;
+    return () => {
+      stopAll();
+    };
+  }, [readOnly, enableTopaz]);
 
   // Combinar opciones base (si existen) con firmantes guardados en Firestore y Cloud SQL
   const mergedOptions = useMemo<MergedSignerOption[]>(() => {
@@ -544,6 +662,8 @@ export function SignatureBlock({
     e.stopPropagation();
     if (readOnly || capturingTopaz) return;
 
+    topazDetectCleanupRef.current?.();
+    topazDetectCleanupRef.current = null;
     topazCleanupRef.current?.();
     topazCleanupRef.current = null;
     setTopazNotice(null);
@@ -626,6 +746,7 @@ export function SignatureBlock({
 
       if (signedOk && rawImgCandidate) {
         finished = true;
+        topazConfirmedRef.current = true;
         cleanup();
         setCapturingTopaz(false);
         setTopazNotice(null);
@@ -648,7 +769,8 @@ export function SignatureBlock({
         return;
       }
 
-      // Si el usuario canceló o no vino errorMsg real de pad no detectado, cerrar sin mostrar error de hardware
+      // La extensión respondió (p. ej. usuario canceló): marcar como detectada y ocultar advertencia
+      topazConfirmedRef.current = true;
       cancelTopazQuietly();
     };
 
