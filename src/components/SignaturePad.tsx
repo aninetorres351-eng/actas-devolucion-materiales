@@ -61,16 +61,19 @@ interface SignaturePadProps {
 const CUSTOM_SIGNER_OPTION = '__CUSTOM_SIGNER__';
 
 const TOPAZ_SIGN_CONFIG = {
-  ImageFormat: 1,
-  ImageX: 600,
-  ImageY: 200,
-  ImagePenWidth: 6,
-  ImageTransparency: true,
-  ImageScaling: true,
-  JustifyMode: 5,
-  MaxUpScalePercent: 0.0,
-  RawDataFormat: 'ENC',
-  MinSigPoints: 25,
+  metadata: { version: 1.0, command: 'SignatureCapture' },
+  firstName: '',
+  lastName: '',
+  eMail: '',
+  location: '',
+  imageFormat: 1,
+  imageX: 500,
+  imageY: 150,
+  imageTransparency: false,
+  imageScaling: false,
+  maxUpScalePercent: 0.0,
+  rawDataFormat: 'ENC',
+  minSigPoints: 25,
 };
 
 
@@ -674,7 +677,7 @@ export function SignatureBlock({
     let dataEl: HTMLElement | null = null;
 
     const cleanup = () => {
-      document.removeEventListener('SignResponse', handleSignResponse, true);
+      document.removeEventListener('SignResponse', handleSignResponse, false);
       if (dataEl) {
         dataEl.removeEventListener('SignResponse', handleSignResponse, false);
       }
@@ -711,47 +714,64 @@ export function SignatureBlock({
 
     const handleSignResponse = (respEvent: Event) => {
       if (finished) return;
-      const { rawResponse, payload } = parseTopazResponseEvent(respEvent);
-      console.log('Respuesta Topaz:', rawResponse ?? payload);
 
-      const rawObj =
-        rawResponse && typeof rawResponse === 'object'
-          ? (rawResponse as Record<string, unknown>)
-          : null;
-      const directImageData =
-        (typeof payload?.imageData === 'string' && payload.imageData.trim()) ||
-        (typeof rawObj?.imageData === 'string' && rawObj.imageData.trim()) ||
-        '';
-      const directRawData =
-        (typeof payload?.rawData === 'string' && payload.rawData.trim()) ||
-        (typeof rawObj?.rawData === 'string' && rawObj.rawData.trim()) ||
-        '';
-      const directImgData =
-        (typeof payload?.imgData === 'string' && payload.imgData.trim()) ||
-        (typeof rawObj?.imgData === 'string' && rawObj.imgData.trim()) ||
-        '';
+      const detailRaw = (respEvent as CustomEvent<unknown>).detail;
+      const targetEl = respEvent.target as Element | null;
+      const attrRaw =
+        targetEl?.getAttribute?.('msgAttribute') ||
+        dataEl?.getAttribute?.('msgAttribute') ||
+        document.querySelector('MyExtensionDataElement')?.getAttribute?.('msgAttribute') ||
+        null;
 
-      // Priorizar imageData; si rawData es imagen base64 usarla; si hay PNG renderizado en imgData evitar sobrescribirlo con ENC no-imagen
-      const rawImgCandidate = (
-        directImageData ||
-        (directRawData && isLikelyBase64Image(directRawData) ? directRawData : '') ||
-        directImgData ||
-        directRawData ||
-        ''
-      ).trim();
+      const rawSource = detailRaw !== undefined && detailRaw !== null ? detailRaw : attrRaw;
+      let response: Record<string, unknown> | null = null;
+      if (typeof rawSource === 'string') {
+        try {
+          const parsed = JSON.parse(rawSource) as unknown;
+          if (parsed && typeof parsed === 'object') {
+            response = parsed as Record<string, unknown>;
+          }
+        } catch {
+          response = null;
+        }
+      } else if (rawSource && typeof rawSource === 'object') {
+        response = rawSource as Record<string, unknown>;
+      }
 
-      const errorMsg = (payload?.errorMsg || '').trim();
-      const isExplicitFalse = payload?.isSigned === false;
-      const signedOk = payload?.isSigned === true || (!isExplicitFalse && Boolean(rawImgCandidate));
+      if (!response) {
+        const fallback = parseTopazResponseEvent(respEvent);
+        if (fallback.rawResponse && typeof fallback.rawResponse === 'object') {
+          response = fallback.rawResponse as Record<string, unknown>;
+        } else if (fallback.payload) {
+          response = fallback.payload as unknown as Record<string, unknown>;
+        }
+      }
 
-      if (signedOk && rawImgCandidate) {
+      console.log('Respuesta Topaz:', response);
+
+      const isSigned =
+        response?.isSigned === true ||
+        String(response?.isSigned ?? '').trim().toLowerCase() === 'true';
+      const rawImageData =
+        typeof response?.imageData === 'string' && response.imageData.trim()
+          ? response.imageData.trim()
+          : '';
+      const rawImgDataFallback =
+        typeof response?.imgData === 'string' && response.imgData.trim()
+          ? response.imgData.trim()
+          : '';
+      const rawImage = rawImageData || rawImgDataFallback;
+
+      if (isSigned && rawImage) {
         finished = true;
         topazConfirmedRef.current = true;
         cleanup();
         setCapturingTopaz(false);
         setTopazNotice(null);
 
-        const dataUrl = toPngDataUrl(rawImgCandidate);
+        const dataUrl = /^data:image/i.test(rawImage)
+          ? rawImage
+          : `data:image/png;base64,${rawImage.replace(/\s+/g, '')}`;
 
         onChange({
           ...latestValueRef.current,
@@ -764,7 +784,8 @@ export function SignatureBlock({
         return;
       }
 
-      if (isExplicitFalse && errorMsg && !isTopazCancelError(errorMsg)) {
+      const errorMsg = response ? extractTopazErrorMsg(response) : '';
+      if (!isSigned && errorMsg && !isTopazCancelError(errorMsg)) {
         failTopaz(TOPAZ_NOT_DETECTED_MESSAGE);
         return;
       }
@@ -775,7 +796,7 @@ export function SignatureBlock({
     };
 
     topazCleanupRef.current = cleanup;
-   document.addEventListener('SignResponse', handleSignResponse, true);
+    document.addEventListener('SignResponse', handleSignResponse, false);
 
     timeoutId = window.setTimeout(() => {
       failTopaz();
@@ -786,7 +807,7 @@ export function SignatureBlock({
       dataEl = document.createElement('MyExtensionDataElement');
       dataEl.setAttribute('messageAttribute', jsonMessage);
       document.documentElement.appendChild(dataEl);
-dataEl.addEventListener('SignResponse', handleSignResponse, false);
+      dataEl.addEventListener('SignResponse', handleSignResponse, false);
 
       const signStartEvt = new CustomEvent('SignStartEvent', {
         bubbles: true,
@@ -986,7 +1007,7 @@ dataEl.addEventListener('SignResponse', handleSignResponse, false);
                   alt={`Firma ${title}`}
                   crossOrigin={value.firmaImagen.startsWith('http') ? 'anonymous' : undefined}
                   referrerPolicy="no-referrer"
-                  className="w-full h-full object-contain p-1"
+                  className="w-full h-full object-contain"
                 />
               ) : value.firmaTipo === 'text' && value.firmaTexto.trim() ? (
                 <span className="font-serif italic text-base font-semibold text-[#003366] px-2 truncate">
