@@ -79,6 +79,57 @@ const TOPAZ_NOT_DETECTED_MESSAGE =
 interface TopazSignResponsePayload {
   isSigned?: boolean;
   imgData?: string;
+  imageData?: string;
+  rawData?: string;
+  errorMsg?: string;
+}
+
+function parseTopazBoolean(val: unknown): boolean | undefined {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') return val !== 0;
+  if (typeof val === 'string') {
+    const lower = val.trim().toLowerCase();
+    if (lower === 'true' || lower === '1') return true;
+    if (lower === 'false' || lower === '0' || lower === '') return false;
+  }
+  return undefined;
+}
+
+function extractTopazErrorMsg(rec: Record<string, unknown>): string {
+  const candidates = [rec.errorMsg, rec.ErrorMsg, rec.errorMessage, rec.ErrorMessage, rec.error];
+  for (const c of candidates) {
+    if (typeof c === 'string' && c.trim()) {
+      return c.trim();
+    }
+  }
+  return '';
+}
+
+function isTopazCancelError(msg: string): boolean {
+  return /cancel|abort|closed?\s*by\s*user|dismiss/i.test(msg);
+}
+
+function isLikelyBase64Image(val: string): boolean {
+  const clean = val.trim();
+  if (!clean) return false;
+  if (/^data:image\//i.test(clean)) return true;
+  const compact = clean.replace(/\s+/g, '');
+  return (
+    compact.startsWith('iVBOR') ||
+    compact.startsWith('/9j/') ||
+    compact.startsWith('R0lG') ||
+    compact.startsWith('UklG') ||
+    compact.startsWith('Qk')
+  );
+}
+
+function toPngDataUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (/^data:image\//i.test(trimmed)) return trimmed;
+  const cleaned = trimmed
+    .replace(/^data:[^;]+;base64,/i, '')
+    .replace(/\s+/g, '');
+  return `data:image/png;base64,${cleaned}`;
 }
 function renderTopazSigStringToDataUrl(sigHex: string): string {
   try {
@@ -93,16 +144,24 @@ function renderTopazSigStringToDataUrl(sigHex: string): string {
     const strokes: Array<Array<{ x: number; y: number }>> = [];
     let pos = 0;
 
-    if (bytes[0] === 0x02) {
-      while (pos + 6 <= bytes.length) {
-        if (bytes[pos] !== 0x02 || bytes[pos + 1] !== 0x00) break;
+       if (bytes[0] === 0x02) {
+      while (pos + 8 <= bytes.length) {
+        if (bytes[pos] !== 0x02) {
+          pos += 1;
+          continue;
+        }
         const count = bytes[pos + 2] | (bytes[pos + 3] << 8);
-        let x = bytes[pos + 4] | (bytes[pos + 5] << 8);
-        let y = bytes[pos + 6] | (bytes[pos + 7] << 8);
+        const x0 = bytes[pos + 4] | (bytes[pos + 5] << 8);
+        const y0 = bytes[pos + 6] | (bytes[pos + 7] << 8);
+
+        if (count === 0 || count > 2000 || x0 > 10000 || y0 > 10000 || pos + 8 + (count - 1) * 2 > bytes.length) {
+          pos += 1;
+          continue;
+        }
+
         pos += 8;
-
-        if (count === 0 || count > 10000 || pos + (count - 1) * 2 > bytes.length) break;
-
+        let x = x0;
+        let y = y0;
         const pts: Array<{ x: number; y: number }> = [{ x, y }];
         for (let i = 1; i < count; i++) {
           const dx = (bytes[pos] << 24) >> 24;
@@ -114,7 +173,9 @@ function renderTopazSigStringToDataUrl(sigHex: string): string {
         }
         strokes.push(pts);
       }
-    } else if (bytes[0] === 0x01 && bytes.length > 10) {
+    }
+    
+     else if (bytes[0] === 0x01 && bytes.length > 10) {
       pos = 8;
       while (pos + 4 <= bytes.length) {
         const count = bytes[pos] | (bytes[pos + 1] << 8);
@@ -188,7 +249,7 @@ function extractTopazPayload(raw: unknown): TopazSignResponsePayload | null {
     try {
       obj = JSON.parse(trimmed);
     } catch {
-      if (trimmed.startsWith('data:image/') || trimmed.startsWith('iVBOR')) {
+      if (isLikelyBase64Image(trimmed)) {
         return { isSigned: true, imgData: trimmed };
       }
       return null;
@@ -197,50 +258,104 @@ function extractTopazPayload(raw: unknown): TopazSignResponsePayload | null {
   if (typeof obj !== 'object' || obj === null) return null;
 
   const rec = obj as Record<string, unknown>;
-  const directImg =
-    (typeof rec.imgData === 'string' && rec.imgData.trim()) ||
+  const parsedSigned = parseTopazBoolean(rec.isSigned);
+  const errorMsg = extractTopazErrorMsg(rec);
+  const rawDataVal =
+    (typeof rec.rawData === 'string' && rec.rawData.trim()) ||
+    (typeof rec.RawData === 'string' && rec.RawData.trim()) ||
+    '';
+  const imageDataVal =
     (typeof rec.imageData === 'string' && rec.imageData.trim()) ||
     (typeof rec.ImageData === 'string' && rec.ImageData.trim()) ||
+    '';
+  const imgDataVal =
+    (typeof rec.imgData === 'string' && rec.imgData.trim()) ||
     (typeof rec.ImgData === 'string' && rec.ImgData.trim()) ||
     (typeof rec.sigImage === 'string' && rec.sigImage.trim()) ||
     '';
 
-  if (directImg) {
+  const preferredImg = imageDataVal || imgDataVal;
+  if (preferredImg) {
     return {
-      isSigned: rec.isSigned !== undefined ? Boolean(rec.isSigned) : true,
-      imgData: directImg,
+      isSigned: parsedSigned !== undefined ? parsedSigned : true,
+      imgData: preferredImg,
+      imageData: imageDataVal || undefined,
+      rawData: rawDataVal || undefined,
+      errorMsg: errorMsg || undefined,
     };
   }
+
+  // Si rawData contiene una imagen base64 explícita, usarla directamente
+  if (rawDataVal && isLikelyBase64Image(rawDataVal)) {
+    return {
+      isSigned: parsedSigned !== undefined ? parsedSigned : true,
+      imgData: rawDataVal,
+      rawData: rawDataVal,
+      errorMsg: errorMsg || undefined,
+    };
+  }
+
+  // Si no hay encabezado de imagen explícito, intentar renderizar sigString vectorial
   if (typeof rec.sigString === 'string' && rec.sigString.trim().length > 20) {
     const rendered = renderTopazSigStringToDataUrl(rec.sigString.trim());
     if (rendered) {
-      return { isSigned: true, imgData: rendered };
+      return {
+        isSigned: parsedSigned !== undefined ? parsedSigned : true,
+        imgData: rendered,
+        rawData: rawDataVal || undefined,
+        errorMsg: errorMsg || undefined,
+      };
     }
+  }
+
+  // Aceptar rawData en base64 aunque no traiga el prefijo data:image/png;base64,
+  if (rawDataVal) {
+    return {
+      isSigned: parsedSigned !== undefined ? parsedSigned : true,
+      imgData: rawDataVal,
+      rawData: rawDataVal,
+      errorMsg: errorMsg || undefined,
+    };
   }
 
   for (const [key, val] of Object.entries(rec)) {
-    if (key === 'rawData' || key === 'sigString') continue;
-    if (typeof val === 'string') {
-      const clean = val.trim();
-      if (clean.startsWith('data:image/') || clean.startsWith('iVBOR')) {
-        return { isSigned: true, imgData: clean };
-      }
+    if (key === 'rawData' || key === 'RawData' || key === 'sigString') continue;
+    if (typeof val === 'string' && isLikelyBase64Image(val)) {
+      return {
+        isSigned: parsedSigned !== undefined ? parsedSigned : true,
+        imgData: val.trim(),
+        errorMsg: errorMsg || undefined,
+      };
     }
     if (typeof val === 'object' && val !== null) {
       const nested = extractTopazPayload(val);
-      if (nested?.imgData) return nested;
+      if (nested?.imgData || nested?.imageData || nested?.rawData) {
+        return {
+          ...nested,
+          isSigned: parsedSigned !== undefined ? parsedSigned : nested.isSigned,
+          errorMsg: errorMsg || nested.errorMsg,
+        };
+      }
     }
   }
 
-  if (rec.isSigned !== undefined) {
-    return { isSigned: Boolean(rec.isSigned), imgData: '' };
+  if (parsedSigned !== undefined || errorMsg) {
+    return {
+      isSigned: parsedSigned,
+      imgData: '',
+      errorMsg: errorMsg || undefined,
+    };
   }
   return null;
 }
 
 function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null {
   const fromDetail = extractTopazPayload((event as CustomEvent<unknown>).detail);
-  if (fromDetail?.imgData) return fromDetail;
+  if (fromDetail?.imgData || fromDetail?.imageData || fromDetail?.rawData) {
+    return fromDetail;
+  }
+
+  let fallbackPayload: TopazSignResponsePayload | null = fromDetail;
 
   const candidateElements: (Element | null)[] = [
     event.target as Element | null,
@@ -256,16 +371,29 @@ function parseTopazResponseEvent(event: Event): TopazSignResponsePayload | null 
         const attr = el.attributes[i];
         if (!attr?.value || attr.name === 'messageattribute') continue;
         const parsed = extractTopazPayload(attr.value);
-        if (parsed?.imgData) return parsed;
+        if (!parsed) continue;
+        if (parsed.imgData || parsed.imageData || parsed.rawData) {
+          return parsed;
+        }
+        if (!fallbackPayload) {
+          fallbackPayload = parsed;
+        }
       }
     }
     if (el.textContent && el.textContent.trim().length > 100) {
       const fromText = extractTopazPayload(el.textContent);
-      if (fromText?.imgData) return fromText;
+      if (fromText) {
+        if (fromText.imgData || fromText.imageData || fromText.rawData) {
+          return fromText;
+        }
+        if (!fallbackPayload) {
+          fallbackPayload = fromText;
+        }
+      }
     }
   }
 
-  return fromDetail;
+  return fallbackPayload;
 }
 
 
@@ -402,6 +530,9 @@ export function SignatureBlock({
 
     const cleanup = () => {
       document.removeEventListener('SignResponse', handleSignResponse, true);
+      if (dataEl) {
+        dataEl.removeEventListener('SignResponse', handleSignResponse, false);
+      }
 
       if (timeoutId !== null) {
         window.clearTimeout(timeoutId);
@@ -416,26 +547,35 @@ export function SignatureBlock({
       }
     };
 
-    const failTopaz = () => {
+    const failTopaz = (message = TOPAZ_NOT_DETECTED_MESSAGE) => {
       if (finished) return;
       finished = true;
       cleanup();
-            setCapturingTopaz(false);
-      setTopazNotice(TOPAZ_NOT_DETECTED_MESSAGE);
-      onNotify?.('info', TOPAZ_NOT_DETECTED_MESSAGE);
+      setCapturingTopaz(false);
+      setTopazNotice(message);
+      onNotify?.('info', message);
+    };
+
+    const cancelTopazQuietly = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      setCapturingTopaz(false);
+      setTopazNotice(null);
     };
 
     const handleSignResponse = (respEvent: Event) => {
       if (finished) return;
-      const payload = parseTopazResponseEvent(respEvent) as Record<string, unknown> | null;
-      const rawImgCandidate =
-        (typeof payload?.imgData === 'string' && payload.imgData.trim()) ||
-        (typeof payload?.imageData === 'string' && payload.imageData.trim()) ||
-        '';
-      const signedOk =
-        payload?.isSigned === true ||
-        String(payload?.isSigned).toLowerCase() === 'true' ||
-        Boolean(rawImgCandidate);
+      const payload = parseTopazResponseEvent(respEvent);
+      const rawImgCandidate = (
+        payload?.imageData ||
+        payload?.imgData ||
+        payload?.rawData ||
+        ''
+      ).trim();
+      const errorMsg = (payload?.errorMsg || '').trim();
+      const isExplicitFalse = payload?.isSigned === false;
+      const signedOk = payload?.isSigned === true || (!isExplicitFalse && Boolean(rawImgCandidate));
 
       if (signedOk && rawImgCandidate) {
         finished = true;
@@ -443,10 +583,7 @@ export function SignatureBlock({
         setCapturingTopaz(false);
         setTopazNotice(null);
 
-               const cleanedBase64 = rawImgCandidate
-          .replace(/^data:image\/[a-zA-Z0-9+.-]+;base64,/i, '')
-          .replace(/\s+/g, '');
-        const dataUrl = `data:image/png;base64,${cleanedBase64}`;
+        const dataUrl = toPngDataUrl(rawImgCandidate);
 
         onChange({
           ...latestValueRef.current,
@@ -459,7 +596,13 @@ export function SignatureBlock({
         return;
       }
 
-      failTopaz();
+      if (isExplicitFalse && errorMsg && !isTopazCancelError(errorMsg)) {
+        failTopaz(TOPAZ_NOT_DETECTED_MESSAGE);
+        return;
+      }
+
+      // Si el usuario canceló o no vino errorMsg real de pad no detectado, cerrar sin mostrar error de hardware
+      cancelTopazQuietly();
     };
 
     topazCleanupRef.current = cleanup;
